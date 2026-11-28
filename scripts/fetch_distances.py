@@ -66,8 +66,9 @@ def straight_km(a, b):
     return 2 * 6371 * math.asin(math.sqrt(h))
 
 
-def build_case(cfg, dist_m, dur_s):
-    """Matriks jarak -> dict skenario. Bobot = jarak_km x tarif x faktor_medan + bongkar_muat."""
+def build_candidates(cfg, dist_m, dur_s):
+    """Semua pasangan titik yang punya rute jalan -> info edge.
+    Bobot = jarak_km x tarif x faktor_medan + bongkar_muat."""
     s, nodes = cfg["settings"], cfg["nodes"]
     n = len(nodes)
     cands = {}  # (i, j) -> info edge, hanya pasangan yang punya rute jalan
@@ -85,6 +86,14 @@ def build_case(cfg, dist_m, dur_s):
                 "duration_min": round(sum(mins) / len(mins) / 60, 1) if mins else None,
                 "terrain": terrain,
             }
+    return cands
+
+
+def build_case(cfg, dist_m, dur_s):
+    """Matriks jarak -> dict skenario (graf kNN dari semua kandidat)."""
+    s, nodes = cfg["settings"], cfg["nodes"]
+    n = len(nodes)
+    cands = build_candidates(cfg, dist_m, dur_s)
 
     # simpan k tetangga termurah tiap titik (graf lengkap 210 edge terlalu padat)
     chosen = set()
