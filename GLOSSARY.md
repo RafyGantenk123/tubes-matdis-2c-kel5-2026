@@ -54,3 +54,32 @@ Berikut adalah contoh cara merubah kalimat agar membumi namun tetap terukur:
   Kamu adalah asisten pengajar Matematika Diskrit. Berikut adalah data JSON hasil trace algoritma Dijkstra (kuantitatif) dan file YAML skenario. Tolong buatkan kolom action_narrative di setiap step menggunakan bahasa Indonesia yang membumi, komunikatif, sebutkan nama tempatnya dari label YAML, dan sebutkan perubahan angkanya tanpa kata-kata hiperbolik.
 ```
 
+
+---
+
+## 5. Kosa Kata Trace MST (spanning tree)
+
+Istilah berikut dipakai pada `event_type` dan `mutations` di trace ketiga algoritma
+MST (`docs/TRACE_CONTRACT.md`).
+
+| Istilah | Arti |
+|---|---|
+| **Edge kandidat** | Ruas jalan yang boleh dipakai MST. Pada data Papua ada 68 edge kandidat. |
+| **Edge pohon (tree edge)** | Edge yang saat ini menjadi bagian MST. |
+| **Edge non-pohon** | Edge kandidat yang tidak dipakai MST; bersama jalur pohon membentuk siklus. |
+| **Potongan (cut)** | Pembagian node menjadi dua himpunan setelah satu edge pohon dilepas. Edge termurah yang melintasi potongan adalah pengganti yang sah. |
+| **Subpohon** | Bagian pohon yang terbentuk setelah satu edge pohon dilepas (dua subpohon). |
+| **`INITIALIZATION`** | Algoritma mulai dari nol: graf, jumlah node, dan jumlah edge dicatat. |
+| **`EDGE_ADDED`** | Edge diterima ke MST beserta bobot dan total biaya berjalan. |
+| **`EDGE_REJECTED`** | Edge ditolak karena kedua ujungnya sudah terhubung (membentuk siklus). |
+| **`MST_COMPLETE`** | MST/hutan awal selesai dibangun (jumlah edge, total biaya, jumlah penolakan). |
+| **`EVENT_RECEIVED`** | Perubahan bobot masuk: edge, bobot lama, bobot baru. |
+| **`TREE_EDGE_REMOVED`** | Edge pohon naik/ditutup sehingga pohon terpotong menjadi dua subpohon. |
+| **`REPLACEMENT_FOUND`** | Edge pengganti termurah yang melintasi potongan ditemukan dan dipasang. |
+| **`EDGE_SWAPPED`** | Edge non-pohon yang turun menggantikan edge terberat pada siklusnya. |
+| **`NO_CHANGE`** | Event tidak mengubah struktur MST; alasannya ditulis di field `reason`. |
+| **`DISCONNECTED`** | Tidak ada edge pengganti / graf masukan terputus; hasilnya hutan rentang minimum. |
+| **`MST_UPDATED`** | Pemrosesan satu event selesai: total biaya baru dan jumlah edge yang berganti. |
+| **Level (HDT)** | Angka 0…L pada tiap edge; edge pengganti naik satu level di atas edge yang dilepas, dan level ikut tercatat di trace. |
+| **`F_i` (hutan level i)** | Hutan yang dibentuk edge pohon dengan level ≥ i. Pada versi sederhana repo ini `F_i` **tidak** dibangun ulang per event karena tidak dipakai mencari pengganti; yang disimpan hanya level per edge. |
+| **Aturan tie** | Bobot sama diurutkan dengan `(id_u, id_v)`; penggantian hanya bila bobot benar-benar lebih kecil/besar, supaya hasil deterministik. |
