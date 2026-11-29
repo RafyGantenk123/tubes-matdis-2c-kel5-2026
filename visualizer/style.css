@@ -298,6 +298,18 @@ body {
   margin-top: 10px;
 }
 
+.field-group {
+  margin-top: 8px;
+}
+
+.field-label {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+}
+
 .btn-primary,
 .btn-secondary {
   border: none;

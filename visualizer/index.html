@@ -82,6 +82,15 @@
           <span class="swatch swatch-label">Aa</span>
           <span>Tampilkan Label Nama Titik</span>
         </label>
+        <div class="field-group">
+          <label for="select-basemap" class="field-label">Peta Dasar (Basemap)</label>
+          <select id="select-basemap" class="select-input" aria-label="Pilih peta dasar">
+            <option value="esri_topo" selected>Topografi &amp; Medan Papua (Esri)</option>
+            <option value="esri_street">Peta Jalan (Esri Street)</option>
+            <option value="osm_std">OpenStreetMap (khusus localhost)</option>
+            <option value="offline">Mode Polos (Tanpa Ubin / Offline)</option>
+          </select>
+        </div>
         <div class="btn-row">
           <button type="button" class="btn-primary" id="btn-fit-bounds">
             Reset Peta (Fit Bounds)

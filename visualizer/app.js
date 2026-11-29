@@ -94,23 +94,66 @@
   map.createPane("nodesPane");
   map.getPane("nodesPane").style.zIndex = 450;
 
-  // Ubin Peta OpenStreetMap
+  // Ubin Peta: memakai Esri World Street Map & Esri World Topo Map sebagai default
+  // karena server tile.openstreetmap.org memblokir akses langsung dari file:/// ("Access blocked")
+  // dan CARTO memerlukan API key.
   const tileWarningEl = document.getElementById("tile-warning");
   let tileErrorCount = 0;
-  const osmLayer = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-    maxZoom: 18,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
-  });
-  osmLayer.on("tileerror", () => {
-    tileErrorCount += 1;
-    if (tileErrorCount >= 3) {
-      tileWarningEl.classList.remove("hidden");
-    }
-  });
-  osmLayer.on("tileload", () => {
-    tileWarningEl.classList.add("hidden");
-  });
-  osmLayer.addTo(map);
+
+  function attachTileListeners(layer) {
+    layer.on("tileerror", () => {
+      tileErrorCount += 1;
+      if (tileErrorCount >= 3) {
+        tileWarningEl.classList.remove("hidden");
+      }
+    });
+    layer.on("tileload", () => {
+      tileWarningEl.classList.add("hidden");
+    });
+    return layer;
+  }
+
+  const esriStreet = attachTileListeners(
+    L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
+      {
+        maxZoom: 18,
+        attribution:
+          'Tiles &copy; Esri &mdash; Data jalan &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      }
+    )
+  );
+
+  const esriTopo = attachTileListeners(
+    L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}",
+      {
+        maxZoom: 18,
+        attribution:
+          'Tiles &copy; Esri &mdash; Data jalan &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+      }
+    )
+  );
+
+  const osmStandard = attachTileListeners(
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 18,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    })
+  );
+
+  const offlineBlank = L.layerGroup();
+
+  const basemapRegistry = {
+    esri_street: esriStreet,
+    esri_topo: esriTopo,
+    osm_std: osmStandard,
+    offline: offlineBlank,
+  };
+
+  let activeBasemap = esriTopo;
+  activeBasemap.addTo(map);
 
   // Layer Group untuk kontrol tampil/sembunyi
   const candidateLayerGroup = L.layerGroup().addTo(map);
@@ -402,6 +445,20 @@
     selectNodeEl.value = "";
     fitAllNodes();
   });
+
+  // ---------- Pemilih Peta Dasar (Basemap) ----------
+  const selectBasemapEl = document.getElementById("select-basemap");
+  if (selectBasemapEl) {
+    selectBasemapEl.addEventListener("change", (ev) => {
+      const nextLayer = basemapRegistry[ev.target.value];
+      if (!nextLayer || nextLayer === activeBasemap) return;
+      map.removeLayer(activeBasemap);
+      activeBasemap = nextLayer;
+      tileErrorCount = 0;
+      tileWarningEl.classList.add("hidden");
+      activeBasemap.addTo(map);
+    });
+  }
 
   // ---------- Dropdown Fokus Titik ----------
   selectNodeEl.addEventListener("change", (ev) => {
