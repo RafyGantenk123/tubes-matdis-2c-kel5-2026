@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Visualisasi MST — Jaringan Logistik Material Trans Papua</title>
+  <link rel="stylesheet" href="vendor/leaflet.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Header Utama -->
+  <header class="topbar">
+    <div class="topbar-brand">
+      <div class="brand-badge">MST</div>
+      <div>
+        <h1 id="app-title">Optimasi Jaringan Logistik Material Trans Papua</h1>
+        <p id="app-subtitle" class="subtitle">Minimum Spanning Tree · Kelompok 5 Matematika Diskrit</p>
+      </div>
+    </div>
+    <div class="topbar-pills">
+      <span class="pill pill-neutral" id="pill-counts">21 Titik · 68 Kandidat · 20 MST</span>
+      <span class="pill pill-info" id="pill-geometry">Memuat geometri...</span>
+    </div>
+  </header>
+
+  <!-- Konten Utama: Sidebar Kontrol + Peta Interaktif -->
+  <main class="workspace">
+    <aside class="sidebar" aria-label="Kontrol Peta MST">
+      <!-- Ringkasan Angka Cepat -->
+      <section class="card">
+        <h2 class="card-title">Ringkasan Biaya Jaringan</h2>
+        <div class="kpi-grid">
+          <div class="kpi-box kpi-primary">
+            <span class="kpi-label">Total MST (20 Edge)</span>
+            <strong class="kpi-value" id="kpi-mst">-</strong>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-label">Hemat vs Kandidat</span>
+            <strong class="kpi-value kpi-green" id="kpi-save-cand">-</strong>
+            <span class="kpi-sub" id="kpi-cand-total">-</span>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-label">Hemat vs SPT</span>
+            <strong class="kpi-value kpi-green" id="kpi-save-spt">-</strong>
+            <span class="kpi-sub" id="kpi-spt-total">-</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- Toggle Geometri Jalan Asli vs Garis Lurus -->
+      <section class="card">
+        <h2 class="card-title">Mode Tampilan Jalur</h2>
+        <div class="segmented" role="group" aria-label="Pilih mode geometri jalur">
+          <button type="button" class="seg-btn active" id="btn-geom-road" data-mode="road">
+            Jalan Asli (ORS)
+          </button>
+          <button type="button" class="seg-btn" id="btn-geom-straight" data-mode="straight">
+            Garis Lurus
+          </button>
+        </div>
+        <p class="helper-note" id="geom-note"></p>
+        <button type="button" class="btn-secondary btn-full" id="btn-focus-stockpile">
+          Sorot Stockpile Tengah – BC Elelim
+        </button>
+      </section>
+
+      <!-- Kontrol Layer Peta -->
+      <section class="card">
+        <h2 class="card-title">Layer Peta</h2>
+        <label class="toggle-row">
+          <input type="checkbox" id="chk-mst" checked />
+          <span class="swatch swatch-line-mst"></span>
+          <span>Edge MST Terpilih (<span id="count-mst">20</span>)</span>
+        </label>
+        <label class="toggle-row">
+          <input type="checkbox" id="chk-candidates" checked />
+          <span class="swatch swatch-line-cand"></span>
+          <span>Edge Kandidat Non-MST (<span id="count-cand">48</span>)</span>
+        </label>
+        <label class="toggle-row">
+          <input type="checkbox" id="chk-labels" />
+          <span class="swatch swatch-label">Aa</span>
+          <span>Tampilkan Label Nama Titik</span>
+        </label>
+        <div class="btn-row">
+          <button type="button" class="btn-primary" id="btn-fit-bounds">
+            Reset Peta (Fit Bounds)
+          </button>
+        </div>
+      </section>
+
+      <!-- Pencarian / Fokus Cepat Titik -->
+      <section class="card">
+        <h2 class="card-title">Fokus ke Titik Logistik</h2>
+        <select id="select-node" class="select-input" aria-label="Pilih titik logistik">
+          <option value="">-- Pilih titik untuk zoom --</option>
+        </select>
+        <p class="helper-note">
+          Klik marker titik atau garis jalur di peta untuk melihat detail jarak, medan, bobot, dan validasi.
+        </p>
+      </section>
+    </aside>
+
+    <!-- Area Peta Leaflet -->
+    <section class="map-stage" aria-label="Peta Jaringan Logistik Papua">
+      <div id="map"></div>
+
+      <!-- Peringatan ringan bila ubin peta offline -->
+      <div id="tile-warning" class="tile-warning hidden" role="status">
+        Ubin peta OpenStreetMap tidak termuat (offline). Titik dan jalur MST tetap ditampilkan.
+      </div>
+
+      <!-- Legenda Peta -->
+      <div class="map-legend" id="map-legend" aria-label="Legenda Peta">
+        <div class="legend-header">Legenda</div>
+        <div class="legend-section" id="legend-lines">
+          <div class="legend-item">
+            <span class="legend-line legend-line-mst"></span>
+            <span>Edge MST (Terpilih)</span>
+          </div>
+          <div class="legend-item">
+            <span class="legend-line legend-line-cand"></span>
+            <span>Kandidat Non-MST</span>
+          </div>
+        </div>
+        <div class="legend-divider"></div>
+        <div class="legend-section" id="legend-categories"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Error fallback bila data.js belum dibangun -->
+  <div id="data-error" class="data-error hidden">
+    <div class="data-error-box">
+      <h2>Data visualisasi tidak ditemukan</h2>
+      <p>Pastikan <code>visualizer/data/data.js</code> sudah dibuat dengan menjalankan:</p>
+      <pre>python -m scripts.build_visualizer_data</pre>
+    </div>
+  </div>
+
+  <script src="vendor/leaflet.js"></script>
+  <script src="data/data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
