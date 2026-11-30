@@ -1045,11 +1045,11 @@
   buildSummaryPanel();
 
   // =========================================================================
-  // TUGAS D5 — MODE DINAMIS (SUBTREE REPAIR, DYNAMIC HDT, STATIC KRUSKAL)
+  // TUGAS D5 — MODE DINAMIS (SUBTREE REPAIR, DYNAMIC HDT, KRUSKAL, & PRIM)
   // =========================================================================
   const dynAvailable = Boolean(dynamic && dynamic.available && dynamic.traces);
   const dynEvents = Array.isArray(dynamic.events) ? dynamic.events : [];
-  const dynAlgoKeys = ["static_kruskal", "subtree_repair", "dynamic_hdt"];
+  const dynAlgoKeys = ["static_kruskal", "static_prim", "subtree_repair", "dynamic_hdt"];
 
   const dynState = {
     algo: "subtree_repair",
@@ -1123,8 +1123,11 @@
     if (evRes.outcome_type === "REPLACEMENT_FOUND" || (evRes.removed_keys.length > 0 && evRes.components)) {
       return { label: "Potong & Ganti", cls: "outcome-replace" };
     }
-    if (evRes.outcome_type === "EDGE_SWAPPED" || evRes.added_keys.length > 0) {
+    if (evRes.outcome_type === "EDGE_SWAPPED") {
       return { label: "Tukar Siklus", cls: "outcome-swap" };
+    }
+    if (evRes.added_keys.length > 0) {
+      return { label: "Ganti Edge", cls: "outcome-replace" };
     }
     return { label: "Tetap", cls: "outcome-none" };
   }
@@ -1216,10 +1219,10 @@
 
     // Tandai kolom algoritma yang sedang dipilih
     const ths = document.querySelectorAll(".stats-compare-table thead th");
-    if (ths.length === 4) {
-      ths[1].classList.toggle("col-selected", dynState.algo === "static_kruskal");
-      ths[2].classList.toggle("col-selected", dynState.algo === "subtree_repair");
-      ths[3].classList.toggle("col-selected", dynState.algo === "dynamic_hdt");
+    if (ths.length === dynAlgoKeys.length + 1) {
+      dynAlgoKeys.forEach((algo, idx) => {
+        ths[idx + 1].classList.toggle("col-selected", dynState.algo === algo);
+      });
     }
 
     dynStatsBodyEl.innerHTML = rows
@@ -1253,10 +1256,16 @@
       })
       .join("");
 
-    // Catatan ringkas efisiensi operasi
+    // Catatan ringkas efisiensi operasi (pemeliharaan lokal vs hitung ulang Kruskal & Prim)
     const kOps = statsByAlgo.static_kruskal?.operations || 0;
+    const pOps = statsByAlgo.static_prim?.operations || 0;
     const sOps = statsByAlgo.subtree_repair?.operations || 0;
-    if (kOps > 0 && sOps < kOps) {
+    if (kOps > 0 && pOps > 0 && sOps < pOps) {
+      const pctK = ((1 - sOps / kOps) * 100).toFixed(1);
+      const pctP = ((1 - sOps / pOps) * 100).toFixed(1);
+      dynStatsNoteEl.innerHTML =
+        `<strong>Efisiensi:</strong> Perbaikan lokal (Subtree/HDT: <strong>${fmtNumber(sOps, 0)}</strong> op) hemat <strong>${pctK}%</strong> vs Kruskal (${fmtNumber(kOps, 0)}) &amp; <strong>${pctP}%</strong> vs Prim (${fmtNumber(pOps, 0)}).`;
+    } else if (kOps > 0 && sOps < kOps) {
       const pct = ((1 - sOps / kOps) * 100).toFixed(1);
       dynStatsNoteEl.innerHTML =
         `<strong>Efisiensi:</strong> Subtree Repair &amp; Dynamic HDT menghemat <strong>${pct}% operasi</strong> dibanding hitung ulang penuh Static Kruskal (${fmtNumber(sOps, 0)} vs ${fmtNumber(kOps, 0)}).`;
@@ -1543,6 +1552,10 @@
           dynStatusBannerEl.classList.add("rep-status-blue");
           dynStatusBannerEl.innerHTML =
             `<strong>HITUNG ULANG PENUH (Static Kruskal):</strong> Mengurutkan ulang seluruh 68 edge dan menjalankan Kruskal dari nol (${fmtNumber(evRes.stats?.operations, 0)} operasi).`;
+        } else if (dynState.algo === "static_prim") {
+          dynStatusBannerEl.classList.add("rep-status-blue");
+          dynStatusBannerEl.innerHTML =
+            `<strong>HITUNG ULANG PENUH (Static Prim):</strong> Membangun ulang pohon MST dari titik awal memakai antrean prioritas heap (${fmtNumber(evRes.stats?.operations, 0)} operasi).`;
         } else {
           dynStatusBannerEl.classList.add("rep-status-gray");
           dynStatusBannerEl.innerHTML =

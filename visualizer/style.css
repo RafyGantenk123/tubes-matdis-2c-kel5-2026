@@ -1366,12 +1366,21 @@ body {
   color: #475569;
 }
 
-/* Tabel Perbandingan Stats 3 Algoritma */
+/* Tabel Perbandingan Stats Simulasi Dinamis */
 .stats-table-wrap {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  overflow: hidden;
+  overflow-x: auto;
   background: #ffffff;
+}
+
+.stats-compare-table {
+  font-size: 0.71rem;
+}
+
+.stats-compare-table thead th,
+.stats-compare-table tbody td {
+  padding: 6px 4px;
 }
 
 .stats-compare-table tbody tr {

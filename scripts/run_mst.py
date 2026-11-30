@@ -38,7 +38,7 @@ from core.mst_visualizer import MSTGraphVisualizer
 DEFAULT_MST_SCENARIO = (
     BASE_DIR / "cases" / "scenarios" / "advanced" / "case_mst_papua.yaml"
 )
-MST_ALGORITHM_KEYS = ("static_kruskal", "subtree_repair", "dynamic_hdt")
+MST_ALGORITHM_KEYS = ("static_kruskal", "static_prim", "subtree_repair", "dynamic_hdt")
 
 
 class NetworkXStandInKruskal(BaseGraphAlgorithm):
@@ -452,8 +452,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--algorithm",
         default=None,
         help=(
-            "Nama algoritma di registry (static_kruskal, subtree_repair, dynamic_hdt, "
-            "atau 'all'). Default: jalankan semua algoritma MST yang tersedia "
+            "Nama algoritma di registry (static_kruskal, static_prim, subtree_repair, "
+            "dynamic_hdt, atau 'all'). Default: jalankan semua algoritma MST yang tersedia "
             "(atau stand-in NetworkX jika belum ada)."
         ),
     )

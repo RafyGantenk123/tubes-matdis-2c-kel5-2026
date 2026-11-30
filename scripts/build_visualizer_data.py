@@ -467,12 +467,14 @@ def build_dynamic_payload(
                     reason = mut.get("reason")
 
             # Cek kecocokan terhadap oracle data/dynamic_expected.json
+            # Sesuai panduan penambahan Prim: bandingkan total biaya (toleransi 0,05)
+            # dan jumlah edge agar kasus bobot sama (tie) tidak memicu alarm palsu.
             matches_expected = None
             if idx < len(expected_events):
                 exp_ev = expected_events[idx]
                 exp_cost = float(exp_ev["total_cost"])
-                exp_keys = {edge_key(int(e[0]), int(e[1])) for e in exp_ev["edges"]}
-                matches_expected = (abs(after_cost - exp_cost) <= 0.05) and (after_keys == exp_keys)
+                exp_count = len(exp_ev["edges"])
+                matches_expected = (abs(after_cost - exp_cost) <= 0.05) and (len(after_keys) == exp_count)
 
             event_results.append(
                 {
