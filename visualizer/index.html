@@ -225,7 +225,7 @@
           </section>
         </div>
 
-        <!-- ========== TAB 2: PROSES MST / REPLAYER KRUSKAL (D4) ========== -->
+        <!-- ========== TAB 2: PROSES MST / REPLAYER KRUSKAL & PRIM (D4) ========== -->
         <div class="tab-panel" id="panel-replayer" role="tabpanel">
           <section class="panel-section">
             <div class="section-heading-row">
@@ -235,9 +235,25 @@
                     <polygon points="5 3 19 12 5 21 5 3"/>
                   </svg>
                 </span>
-                <span>Replayer Kruskal</span>
+                <span>Pemutar Proses MST</span>
               </h2>
               <span class="mini-badge" id="replayer-source-badge">static_kruskal</span>
+            </div>
+
+            <!-- Pilihan Algoritma Pembentuk MST (Kruskal vs Prim) -->
+            <div class="mode-switch" role="group" aria-label="Pilih algoritma replayer MST">
+              <button type="button" class="mode-btn active" id="btn-rep-algo-kruskal" data-rep-algo="static_kruskal">
+                Static Kruskal
+              </button>
+              <button type="button" class="mode-btn" id="btn-rep-algo-prim" data-rep-algo="static_prim">
+                Static Prim
+              </button>
+            </div>
+
+            <!-- Pilihan Titik Awal khusus Static Prim (default: 0 Pelabuhan Jayapura) -->
+            <div class="field-group hidden" id="rep-prim-root-wrap">
+              <label for="rep-prim-root" class="field-label">Titik Awal Prim</label>
+              <select id="rep-prim-root" class="select-input" aria-label="Pilih titik awal algoritma Prim"></select>
             </div>
 
             <!-- Kontrol Pemutar -->
@@ -484,6 +500,37 @@
             </h2>
             <div class="bar-chart" id="summary-bar-chart"></div>
             <p class="helper-note" id="summary-savings-text"></p>
+          </section>
+
+          <hr class="section-divider" />
+
+          <!-- Perbandingan Algoritma: Kruskal vs Prim vs Dinamis -->
+          <section class="panel-section">
+            <div class="section-heading-row">
+              <h2 class="section-heading">
+                <span class="heading-icon">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18 20V10M12 20V4M6 20v-6"/>
+                  </svg>
+                </span>
+                <span>Perbandingan Algoritma</span>
+              </h2>
+              <span class="helper-inline">Statis &amp; 7 Event</span>
+            </div>
+            <div class="stats-table-wrap">
+              <table class="data-table stats-compare-table">
+                <thead>
+                  <tr>
+                    <th>Algoritma</th>
+                    <th>Tipe</th>
+                    <th class="num">Op. Awal</th>
+                    <th class="num">Op. 7 Ev</th>
+                  </tr>
+                </thead>
+                <tbody id="summary-algo-body"></tbody>
+              </table>
+            </div>
+            <p class="helper-note" id="summary-algo-insight"></p>
           </section>
 
           <hr class="section-divider" />

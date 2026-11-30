@@ -569,34 +569,17 @@
   });
 
   // =========================================================================
-  // TUGAS D4 — REPLAYER KRUSKAL
+  // TUGAS D4 — REPLAYER PROSES MST (STATIC KRUSKAL & STATIC PRIM)
   // =========================================================================
-  const kruskalTrace = traces.static_kruskal || { steps: [], available: false };
-  const rawSteps = Array.isArray(kruskalTrace.steps) ? kruskalTrace.steps : [];
-
-  // Normalisasi langkah trace agar aman terhadap variasi field
-  const replaySteps = rawSteps.map((st, idx) => {
-    const mut = st.mutations || {};
-    const pair = mut.edge || mut.added_edge || null;
-    const key = pair ? canonicalEdgeKey(pair[0], pair[1]) : null;
-    return {
-      index: idx + 1, // 1-based; 0 berarti belum mulai (reset)
-      eventType: st.event_type,
-      edgePair: pair ? [Number(pair[0]), Number(pair[1])] : null,
-      edgeKey: key,
-      weight: mut.weight !== undefined ? Number(mut.weight) : null,
-      totalCost: mut.total_cost !== undefined ? Number(mut.total_cost) : null,
-      reason: mut.reason || null,
-      raw: st,
-    };
-  });
-
-  const evalSteps = replaySteps.filter(
-    (s) => s.eventType === "EDGE_ADDED" || s.eventType === "EDGE_REJECTED"
-  );
+  const defaultPrimRoot = Number(scenario.meta.start_node ?? 0);
 
   const replayer = {
-    currentIndex: 0, // 0 .. replaySteps.length
+    algo: "static_kruskal",
+    primRoot: defaultPrimRoot,
+    steps: [],
+    evalSteps: [],
+    rowByStepIndex: new Map(),
+    currentIndex: 0, // 0 .. replayer.steps.length
     isPlaying: false,
     isEvaluatingPhase: false,
     timerId: null,
@@ -605,6 +588,9 @@
 
   // Elemen DOM Replayer
   const repSourceBadgeEl = document.getElementById("replayer-source-badge");
+  const repAlgoButtons = document.querySelectorAll("[data-rep-algo]");
+  const repPrimRootWrapEl = document.getElementById("rep-prim-root-wrap");
+  const repPrimRootSelectEl = document.getElementById("rep-prim-root");
   const repStepLabelEl = document.getElementById("rep-step-label");
   const repSliderEl = document.getElementById("rep-slider");
   const repSpeedEl = document.getElementById("rep-speed");
@@ -620,38 +606,117 @@
   const btnRepPlay = document.getElementById("btn-rep-play");
   const btnRepNext = document.getElementById("btn-rep-next");
 
-  repSourceBadgeEl.textContent = kruskalTrace.is_standin
-    ? "Kruskal (Stand-in)"
-    : "static_kruskal";
-  repSliderEl.max = String(replaySteps.length);
-  repTableCountEl.textContent = `${evalSteps.length} edge dievaluasi`;
-
-  // Bangun tabel urutan evaluasi edge Kruskal sekali di awal
-  const repRowByStepIndex = new Map();
-  evalSteps.forEach((step, orderIdx) => {
-    const edgeInfo = edgeByKey.get(step.edgeKey);
-    const labelA = edgeInfo
-      ? edgeInfo.from_label
-      : (nodeById.get(step.edgePair[0])?.label || step.edgePair[0]);
-    const labelB = edgeInfo
-      ? edgeInfo.to_label
-      : (nodeById.get(step.edgePair[1])?.label || step.edgePair[1]);
-
-    const tr = document.createElement("tr");
-    tr.dataset.stepIndex = String(step.index);
-    tr.innerHTML = `
-      <td>${orderIdx + 1}</td>
-      <td>${escapeHtml(labelA)} &harr; ${escapeHtml(labelB)}</td>
-      <td class="num">${fmtNumber(step.weight, 1)}</td>
-      <td class="rep-row-status"><span class="status-tag status-tag-wait">Belum</span></td>
-    `;
-    tr.addEventListener("click", () => {
-      pauseReplayer();
-      renderReplayerStep(step.index, false);
+  // Isi dropdown 21 titik awal untuk Static Prim
+  if (repPrimRootSelectEl) {
+    sortedNodes.forEach((node) => {
+      const opt = document.createElement("option");
+      opt.value = String(node.id);
+      opt.textContent =
+        node.id === defaultPrimRoot
+          ? `${node.id}. ${node.label} (Default)`
+          : `${node.id}. ${node.label}`;
+      repPrimRootSelectEl.appendChild(opt);
     });
-    repTableBodyEl.appendChild(tr);
-    repRowByStepIndex.set(step.index, tr);
-  });
+    repPrimRootSelectEl.value = String(defaultPrimRoot);
+  }
+
+  /**
+   * Menghitung trace langkah Static Prim dari titik awal manapun (sama persis
+   * aturan tie-break (weight, a, b) dengan algorithms/spanning_tree/static_prim.py).
+   */
+  function computePrimRawStepsFromRoot(rootId) {
+    const adj = new Map();
+    scenario.nodes.forEach((n) => adj.set(n.id, []));
+    scenario.edges.forEach((e) => {
+      const a = Math.min(e.from, e.to);
+      const b = Math.max(e.from, e.to);
+      const w = Number(e.weight);
+      adj.get(e.from)?.push({ other: e.to, a, b, weight: w });
+      adj.get(e.to)?.push({ other: e.from, a, b, weight: w });
+    });
+
+    const raw = [];
+    let stepNum = 0;
+    const pushLog = (eventType, mutations) => {
+      stepNum += 1;
+      raw.push({ step: stepNum, event_type: eventType, mutations });
+    };
+
+    pushLog("INITIALIZATION", {
+      algorithm: "static_prim",
+      n_nodes: scenario.nodes.length,
+      n_edges: scenario.edges.length,
+      root: rootId,
+      mode: "full_rebuild",
+    });
+
+    const visited = new Set([rootId]);
+    const pq = [];
+    const pushEdges = (nodeId) => {
+      (adj.get(nodeId) || []).forEach((item) => {
+        if (!visited.has(item.other)) {
+          pq.push(item);
+        }
+      });
+    };
+    const popMin = () => {
+      let bestIdx = 0;
+      for (let i = 1; i < pq.length; i += 1) {
+        const cur = pq[i];
+        const best = pq[bestIdx];
+        if (
+          cur.weight < best.weight ||
+          (cur.weight === best.weight &&
+            (cur.a < best.a || (cur.a === best.a && cur.b < best.b)))
+        ) {
+          bestIdx = i;
+        }
+      }
+      return pq.splice(bestIdx, 1)[0];
+    };
+
+    pushEdges(rootId);
+    let totalCost = 0.0;
+    let accepted = 0;
+    let rejected = 0;
+    let examined = 0;
+
+    while (pq.length > 0) {
+      const { weight, a, b, other } = popMin();
+      examined += 1;
+      if (visited.has(other)) {
+        rejected += 1;
+        pushLog("EDGE_REJECTED", {
+          edge: [a, b],
+          weight,
+          reason: "cycle",
+          total_cost: Number(totalCost.toFixed(2)),
+          evaluation_order: examined,
+        });
+        continue;
+      }
+      visited.add(other);
+      accepted += 1;
+      totalCost += weight;
+      pushLog("EDGE_ADDED", {
+        edge: [a, b],
+        weight,
+        total_cost: Number(totalCost.toFixed(2)),
+        edges_count: accepted,
+        evaluation_order: examined,
+      });
+      pushEdges(other);
+    }
+
+    pushLog("MST_COMPLETE", {
+      edges_count: accepted,
+      total_cost: Number(totalCost.toFixed(2)),
+      rejected_count: rejected,
+      edges_examined: examined,
+    });
+
+    return raw;
+  }
 
   function clearReplayerTimers() {
     if (replayer.timerId !== null) {
@@ -672,6 +737,95 @@
     btnRepPlay.classList.remove("playing");
   }
 
+  function loadReplayerAlgorithm(algoKey, primRootOverride = null) {
+    pauseReplayer();
+    if (primRootOverride !== null) {
+      replayer.primRoot = Number(primRootOverride);
+    }
+
+    const traceObj = traces[algoKey] || { steps: [], available: false };
+    const useCustomPrimRoot =
+      algoKey === "static_prim" && replayer.primRoot !== defaultPrimRoot;
+    const rawSteps = useCustomPrimRoot
+      ? computePrimRawStepsFromRoot(replayer.primRoot)
+      : (Array.isArray(traceObj.steps) ? traceObj.steps : []);
+
+    replayer.algo = algoKey;
+    replayer.steps = rawSteps.map((st, idx) => {
+      const mut = st.mutations || {};
+      const pair = mut.edge || mut.added_edge || null;
+      const key = pair ? canonicalEdgeKey(pair[0], pair[1]) : null;
+      return {
+        index: idx + 1, // 1-based; 0 berarti belum mulai (reset)
+        eventType: st.event_type,
+        edgePair: pair ? [Number(pair[0]), Number(pair[1])] : null,
+        edgeKey: key,
+        weight: mut.weight !== undefined ? Number(mut.weight) : null,
+        totalCost: mut.total_cost !== undefined ? Number(mut.total_cost) : null,
+        reason: mut.reason || null,
+        raw: st,
+      };
+    });
+
+    replayer.evalSteps = replayer.steps.filter(
+      (s) => s.eventType === "EDGE_ADDED" || s.eventType === "EDGE_REJECTED"
+    );
+    replayer.rowByStepIndex = new Map();
+    replayer.currentIndex = 0;
+
+    repAlgoButtons.forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.repAlgo === algoKey);
+    });
+
+    if (repPrimRootWrapEl) {
+      repPrimRootWrapEl.classList.toggle("hidden", algoKey !== "static_prim");
+    }
+    if (repPrimRootSelectEl) {
+      repPrimRootSelectEl.value = String(replayer.primRoot);
+    }
+
+    repSourceBadgeEl.textContent = traceObj.is_standin
+      ? `${algoKey} (Stand-in)`
+      : algoKey;
+    repSliderEl.max = String(replayer.steps.length);
+    repTableCountEl.textContent = `${replayer.evalSteps.length} edge dievaluasi`;
+
+    // Bangun ulang tabel urutan evaluasi edge untuk algoritma terpilih
+    repTableBodyEl.innerHTML = "";
+    replayer.evalSteps.forEach((step, orderIdx) => {
+      const edgeInfo = edgeByKey.get(step.edgeKey);
+      const labelA = edgeInfo
+        ? edgeInfo.from_label
+        : (nodeById.get(step.edgePair[0])?.label || step.edgePair[0]);
+      const labelB = edgeInfo
+        ? edgeInfo.to_label
+        : (nodeById.get(step.edgePair[1])?.label || step.edgePair[1]);
+
+      const tr = document.createElement("tr");
+      tr.dataset.stepIndex = String(step.index);
+      tr.innerHTML = `
+        <td>${orderIdx + 1}</td>
+        <td>${escapeHtml(labelA)} &harr; ${escapeHtml(labelB)}</td>
+        <td class="num">${fmtNumber(step.weight, 1)}</td>
+        <td class="rep-row-status"><span class="status-tag status-tag-wait">Belum</span></td>
+      `;
+      tr.addEventListener("click", () => {
+        pauseReplayer();
+        renderReplayerStep(step.index, false);
+      });
+      repTableBodyEl.appendChild(tr);
+      replayer.rowByStepIndex.set(step.index, tr);
+    });
+    repTableWrapEl.scrollTop = 0;
+
+    if (state.activeTab === "replayer") {
+      renderReplayerStep(0, false);
+    } else {
+      repStepLabelEl.textContent = `Langkah 0 / ${replayer.steps.length}`;
+      repSliderEl.value = "0";
+    }
+  }
+
   function getEdgeDisplayName(step) {
     if (!step || !step.edgeKey) return "-";
     const info = edgeByKey.get(step.edgeKey);
@@ -685,15 +839,19 @@
   }
 
   function renderReplayerStep(stepIndex, evaluatingPhase = false) {
-    const clamped = Math.max(0, Math.min(stepIndex, replaySteps.length));
+    const steps = replayer.steps;
+    const clamped = Math.max(0, Math.min(stepIndex, steps.length));
     replayer.currentIndex = clamped;
     replayer.isEvaluatingPhase = evaluatingPhase;
+
+    const isPrim = replayer.algo === "static_prim";
+    const algoLabel = isPrim ? "Prim" : "Kruskal";
 
     // Hitung status kumulatif sampai langkah `clamped`
     const acceptedKeys = new Set();
     const rejectedKeys = new Set();
     let runningCost = 0.0;
-    let activeStep = clamped > 0 ? replaySteps[clamped - 1] : null;
+    const activeStep = clamped > 0 ? steps[clamped - 1] : null;
 
     // Untuk fase "sedang dievaluasi" (kuning), edge pada langkah aktif belum masuk set accepted/rejected
     const limitExclusive =
@@ -704,7 +862,7 @@
         : clamped;
 
     for (let i = 0; i < limitExclusive; i += 1) {
-      const st = replaySteps[i];
+      const st = steps[i];
       if (st.eventType === "EDGE_ADDED" && st.edgeKey) {
         acceptedKeys.add(st.edgeKey);
         if (st.totalCost !== null) runningCost = st.totalCost;
@@ -715,7 +873,7 @@
     }
 
     // Perbarui UI panel Replayer
-    repStepLabelEl.textContent = `Langkah ${clamped} / ${replaySteps.length}`;
+    repStepLabelEl.textContent = `Langkah ${clamped} / ${steps.length}`;
     repSliderEl.value = String(clamped);
     repRunningCostEl.textContent = fmtNumber(runningCost, 1);
     repAcceptedEl.textContent = `${acceptedKeys.size} / ${summary.n_edges_mst}`;
@@ -723,22 +881,27 @@
 
     btnRepPrev.disabled = clamped <= 0;
     btnRepReset.disabled = clamped <= 0;
-    btnRepNext.disabled = clamped >= replaySteps.length;
+    btnRepNext.disabled = clamped >= steps.length;
 
     // Perbarui banner status langkah aktif
+    const rootNodeObj = nodeById.get(replayer.primRoot) || nodeById.get(defaultPrimRoot);
+    const rootDesc = rootNodeObj ? `${rootNodeObj.id} (${escapeHtml(rootNodeObj.label)})` : String(replayer.primRoot);
+
     repStatusBannerEl.className = "rep-status-banner";
     if (!activeStep) {
       repStatusBannerEl.classList.add("rep-status-idle");
-      repStatusBannerEl.innerHTML =
-        "Tekan <strong>Play</strong> atau <strong>Maju</strong> untuk memutar langkah evaluasi Kruskal satu per satu.";
+      repStatusBannerEl.innerHTML = isPrim
+        ? `<strong>Mode Static Prim:</strong> Mulai dari titik awal <strong>${rootDesc}</strong>, lalu merambat ke tetangga termurah. Tekan <strong>Play</strong> atau <strong>Maju</strong>.`
+        : "<strong>Mode Static Kruskal:</strong> Mengurutkan seluruh 68 edge global dari termurah (loncat-loncat di peta). Tekan <strong>Play</strong> atau <strong>Maju</strong>.";
     } else if (activeStep.eventType === "INITIALIZATION") {
       repStatusBannerEl.classList.add("rep-status-idle");
-      repStatusBannerEl.innerHTML =
-        `<strong>Inisialisasi:</strong> ${summary.n_nodes} titik &amp; ${summary.n_edges_candidate} edge diurutkan dari bobot terkecil.`;
+      repStatusBannerEl.innerHTML = isPrim
+        ? `<strong>Inisialisasi Prim:</strong> Mulai dari titik <strong>${rootDesc}</strong>; edge tetangga dimasukkan ke <em>priority queue</em> (heap).`
+        : `<strong>Inisialisasi Kruskal:</strong> ${summary.n_nodes} titik &amp; ${summary.n_edges_candidate} edge diurutkan dari bobot terkecil.`;
     } else if (activeStep.eventType === "MST_COMPLETE") {
       repStatusBannerEl.classList.add("rep-status-complete");
       repStatusBannerEl.innerHTML =
-        `<strong>MST Selesai!</strong> Terpilih ${acceptedKeys.size} edge dengan total biaya <strong>${fmtNumber(runningCost, 1)}</strong> (${rejectedKeys.size} edge ditolak karena siklus).`;
+        `<strong>MST ${algoLabel} Selesai!</strong> Terpilih ${acceptedKeys.size} edge dengan total biaya <strong>${fmtNumber(runningCost, 1)}</strong> (${rejectedKeys.size} edge ditolak karena siklus).`;
     } else if (evaluatingPhase) {
       repStatusBannerEl.classList.add("rep-status-eval");
       repStatusBannerEl.innerHTML =
@@ -749,14 +912,15 @@
         `<strong>DITERIMA (Hijau):</strong> ${escapeHtml(getEdgeDisplayName(activeStep))} (+${fmtNumber(activeStep.weight, 1)}) &rarr; Total <strong>${fmtNumber(runningCost, 1)}</strong>.`;
     } else if (activeStep.eventType === "EDGE_REJECTED") {
       repStatusBannerEl.classList.add("rep-status-rejected");
-      repStatusBannerEl.innerHTML =
-        `<strong>DITOLAK (Merah Putus-putus):</strong> ${escapeHtml(getEdgeDisplayName(activeStep))} (bobot ${fmtNumber(activeStep.weight, 1)}) membentuk siklus.`;
+      repStatusBannerEl.innerHTML = isPrim
+        ? `<strong>DITOLAK (Merah Putus-putus):</strong> ${escapeHtml(getEdgeDisplayName(activeStep))} (bobot ${fmtNumber(activeStep.weight, 1)}) — kedua ujung sudah masuk pohon (siklus).`
+        : `<strong>DITOLAK (Merah Putus-putus):</strong> ${escapeHtml(getEdgeDisplayName(activeStep))} (bobot ${fmtNumber(activeStep.weight, 1)}) membentuk siklus.`;
     }
 
     // Perbarui sorotan baris di tabel evaluasi
     let activeRowEl = null;
-    evalSteps.forEach((st) => {
-      const tr = repRowByStepIndex.get(st.index);
+    replayer.evalSteps.forEach((st) => {
+      const tr = replayer.rowByStepIndex.get(st.index);
       if (!tr) return;
       const statusCell = tr.querySelector(".rep-row-status");
       const isCurrent = activeStep && activeStep.index === st.index;
@@ -793,6 +957,22 @@
 
     // Gambar ulang layer peta khusus Replayer
     replayerLayerGroup.clearLayers();
+
+    // Pada mode Prim, tandai titik awal yang dipilih dengan ring indigo
+    if (isPrim) {
+      const rootNode = nodeById.get(replayer.primRoot) || nodeById.get(defaultPrimRoot);
+      if (rootNode) {
+        L.circleMarker([rootNode.lat, rootNode.lon], {
+          radius: 15,
+          color: "#3f51b5",
+          weight: 3.2,
+          fillColor: "#818cf8",
+          fillOpacity: 0.28,
+          pane: "replayerHaloPane",
+          interactive: false,
+        }).addTo(replayerLayerGroup);
+      }
+    }
 
     // 1. Dasar samar semua 68 edge kandidat
     scenario.edges.forEach((edge) => {
@@ -902,13 +1082,13 @@
 
   function scheduleNextReplayStep() {
     if (!replayer.isPlaying) return;
-    if (replayer.currentIndex >= replaySteps.length) {
+    if (replayer.currentIndex >= replayer.steps.length) {
       pauseReplayer();
       return;
     }
 
     const nextIdx = replayer.currentIndex + 1;
-    const nextStep = replaySteps[nextIdx - 1];
+    const nextStep = replayer.steps[nextIdx - 1];
     const totalDelay = Number(repSpeedEl.value) || 650;
 
     if (
@@ -933,8 +1113,8 @@
   }
 
   function startReplayer() {
-    if (replaySteps.length === 0) return;
-    if (replayer.currentIndex >= replaySteps.length) {
+    if (replayer.steps.length === 0) return;
+    if (replayer.currentIndex >= replayer.steps.length) {
       renderReplayerStep(0, false);
     }
     replayer.isPlaying = true;
@@ -942,6 +1122,23 @@
     btnRepPlay.classList.add("playing");
     scheduleNextReplayStep();
   }
+
+  repAlgoButtons.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const nextAlgo = btn.dataset.repAlgo;
+      if (!nextAlgo || nextAlgo === replayer.algo) return;
+      loadReplayerAlgorithm(nextAlgo);
+    });
+  });
+
+  if (repPrimRootSelectEl) {
+    repPrimRootSelectEl.addEventListener("change", (ev) => {
+      loadReplayerAlgorithm("static_prim", Number(ev.target.value));
+    });
+  }
+
+  // Muat default Static Kruskal saat inisialisasi
+  loadReplayerAlgorithm("static_kruskal");
 
   btnRepPlay.addEventListener("click", () => {
     if (replayer.isPlaying) pauseReplayer();
@@ -987,7 +1184,7 @@
         cls: "bar-fill-spt",
       },
       {
-        label: `MST Kruskal (${summary.n_edges_mst} edge)`,
+        label: `MST — Kruskal & Prim (${summary.n_edges_mst} edge)`,
         value: summary.mst_total,
         cls: "bar-fill-mst",
       },
@@ -1011,7 +1208,67 @@
       .join("");
 
     document.getElementById("summary-savings-text").innerHTML =
-      `MST menghemat <strong>${fmtNumber(summary.savings_vs_candidate_pct, 1)}%</strong> dibanding membangun seluruh jalur kandidat, dan <strong>${fmtNumber(summary.savings_vs_spt_pct, 1)}%</strong> dibanding pohon rute terpendek (SPT) dari Pelabuhan Jayapura.`;
+      `Kruskal &amp; Prim sama-sama menghasilkan MST <strong>${fmtNumber(summary.mst_total, 1)}</strong> — menghemat <strong>${fmtNumber(summary.savings_vs_candidate_pct, 1)}%</strong> dibanding seluruh kandidat dan <strong>${fmtNumber(summary.savings_vs_spt_pct, 1)}%</strong> dibanding SPT dari Pelabuhan Jayapura.`;
+
+    // 1b. Tabel Perbandingan Algoritma (Kruskal vs Prim vs Subtree Repair vs Dynamic HDT)
+    const algoBodyEl = document.getElementById("summary-algo-body");
+    const algoInsightEl = document.getElementById("summary-algo-insight");
+    if (algoBodyEl) {
+      const algoMeta = [
+        { key: "static_kruskal", name: "Static Kruskal", role: "Ulang" },
+        { key: "static_prim", name: "Static Prim", role: "Ulang" },
+        { key: "subtree_repair", name: "Subtree Repair", role: "Dinamis" },
+        { key: "dynamic_hdt", name: "Dynamic HDT", role: "Dinamis" },
+      ];
+
+      const rowsData = algoMeta
+        .map((m) => {
+          const st = traces[m.key]?.stats || null;
+          const dy = dynamic?.traces?.[m.key]?.cumulative_event_stats || null;
+          return {
+            ...m,
+            initOps: st && st.operations !== undefined ? Number(st.operations) : null,
+            dynOps: dy && dy.operations !== undefined ? Number(dy.operations) : null,
+          };
+        })
+        .filter((r) => r.initOps !== null || r.dynOps !== null);
+
+      const minInit = Math.min(...rowsData.map((r) => r.initOps).filter((v) => v !== null));
+      const minDyn = Math.min(...rowsData.map((r) => r.dynOps).filter((v) => v !== null));
+
+      algoBodyEl.innerHTML = rowsData
+        .map((r) => {
+          const initCls = r.initOps === minInit ? "num best-cell" : "num";
+          const dynCls = r.dynOps === minDyn ? "num best-cell" : "num";
+          const roleTag =
+            r.role === "Dinamis"
+              ? '<span class="status-tag status-tag-ok">Dinamis</span>'
+              : '<span class="status-tag status-tag-wait">Ulang</span>';
+          return `
+            <tr>
+              <td><strong>${escapeHtml(r.name)}</strong></td>
+              <td>${roleTag}</td>
+              <td class="${initCls}">${r.initOps !== null ? fmtNumber(r.initOps, 0) : "-"}</td>
+              <td class="${dynCls}">${r.dynOps !== null ? fmtNumber(r.dynOps, 0) : "-"}</td>
+            </tr>
+          `;
+        })
+        .join("");
+
+      const kInit = traces.static_kruskal?.stats?.operations;
+      const pInit = traces.static_prim?.stats?.operations;
+      const kDyn = dynamic?.traces?.static_kruskal?.cumulative_event_stats?.operations;
+      const pDyn = dynamic?.traces?.static_prim?.cumulative_event_stats?.operations;
+      const sDyn = dynamic?.traces?.subtree_repair?.cumulative_event_stats?.operations;
+
+      if (algoInsightEl && kInit && pInit && kDyn && pDyn && sDyn) {
+        const saveVsK = ((1 - sDyn / kDyn) * 100).toFixed(1);
+        const saveVsP = ((1 - sDyn / pDyn) * 100).toFixed(1);
+        algoInsightEl.innerHTML =
+          `<strong>Bangun awal:</strong> Prim dengan <em>heap</em> (${fmtNumber(pInit, 0)} op) lebih ringan dibanding Kruskal (${fmtNumber(kInit, 0)} op) dengan hasil MST identik. ` +
+          `<strong>Skenario 7 event:</strong> perbaikan lokal Subtree/HDT (${fmtNumber(sDyn, 0)} op) hemat <strong>${saveVsK}%</strong> vs Kruskal (${fmtNumber(kDyn, 0)}) &amp; <strong>${saveVsP}%</strong> vs Prim (${fmtNumber(pDyn, 0)}).`;
+      }
+    }
 
     // 2. Tabel 20 Edge MST (interaktif: klik baris langsung zoom ke edge di peta)
     const tbody = document.getElementById("summary-mst-body");
