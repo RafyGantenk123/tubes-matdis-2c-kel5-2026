@@ -5,12 +5,13 @@ from pathlib import Path
 
 from cases.scenario_loader import ScenarioLoader
 from algorithms.spanning_tree.static_kruskal import StaticKruskal
+from algorithms.spanning_tree.static_prim import StaticPrim
 from algorithms.spanning_tree.subtree_repair import SubtreeRepair
 from algorithms.spanning_tree.dynamic_hdt import DynamicHDT
 
 YAML = "cases/scenarios/advanced/case_mst_papua_dynamic.yaml"
 EXPECTED = Path("data/dynamic_expected.json")
-ALGOS = [StaticKruskal, SubtreeRepair, DynamicHDT]
+ALGOS = [StaticKruskal, StaticPrim, SubtreeRepair, DynamicHDT]
 ATTRS = ("mst_edges", "tree_edges", "mst", "edges", "result_edges")
 TOL = 0.05
 
