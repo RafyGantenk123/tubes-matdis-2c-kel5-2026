@@ -273,3 +273,50 @@ def test_audit_sota_algorithm():
 4. Analisis Performa & Trade-off (python -m scripts.run_benchmark)
    -> Mencatat runtime (ms) dan total steps untuk laporan/TA
 ```
+
+---
+
+## 🗺️ Optimasi Jaringan Logistik Material Trans Papua — MST & Aplikasi Web (Kelompok 5)
+
+Proyek Kelompok 5 memodelkan jaringan logistik **21 titik lokasi** dan **68 jalur kandidat** di koridor Trans Papua menggunakan tiga algoritma **Minimum Spanning Tree (MST)**:
+- `static_kruskal` — Kruskal + Union-Find (hitung ulang penuh)
+- `subtree_repair` — Perbaikan subpohon lokal saat bobot ruas berubah
+- `dynamic_hdt` — Pemeliharaan MST dinamis bergaya Holm–de Lichtenberg–Thorup (HDT)
+
+### 1. Menjalankan CLI Runner MST (`scripts/run_mst.py`)
+
+Menjalankan ketiga algoritma MST terhadap skenario statis, mencetak tabel 20 edge terpilih, mengekspor trace JSON, serta menyimpan gambar PNG ke folder `output/`:
+
+```bash
+# Jalankan semua algoritma MST yang terdaftar (headless, simpan PNG ke output/)
+python -m scripts.run_mst
+
+# Tampilkan jendela gambar Matplotlib secara interaktif
+python -m scripts.run_mst --show
+
+# Jalankan algoritma spesifik saja (static_kruskal | subtree_repair | dynamic_hdt)
+python -m scripts.run_mst -a static_kruskal
+```
+
+### 2. Membangun Data Aplikasi Web (`scripts/build_visualizer_data.py`)
+
+Menggabungkan skenario statis, geometri jalan asli (`data/route_geometry.json`), trace ketiga algoritma, skenario 7 event dinamis (`case_mst_papua_dynamic.yaml` + `data/dynamic_expected.json`), dan ringkasan perbandingan biaya menjadi satu berkas JavaScript (`visualizer/data/data.js`):
+
+```bash
+python -m scripts.build_visualizer_data
+```
+
+### 3. Membuka Aplikasi Visualisasi Web (`visualizer/index.html`)
+
+Aplikasi web bersifat **statis sepenuhnya** (menggunakan Leaflet offline di `visualizer/vendor/` dan memuat data dari `visualizer/data/data.js`), sehingga **tidak memerlukan server backend**:
+
+1. Buka folder `visualizer/` di File Explorer.
+2. **Klik dua kali** file `visualizer/index.html` untuk membukanya langsung di browser (Chrome / Edge / Firefox).
+
+**Fitur utama yang tersedia:**
+- **Peta Jaringan:** 21 marker berwarna sesuai kategori titik, 68 jalur jalan asli Trans Papua (ORS/OSM), toggle **Jalan Asli ↔ Garis Lurus**, pemilih peta dasar (Esri Topo, Esri Street, Mode Polos Offline), dan popup detail jarak, medan, bobot, serta validasi.
+- **Proses MST (Replayer Kruskal):** Animasi langkah demi langkah pemilihan 20 edge MST dan penolakan 44 edge siklus (Play/Pause, Maju/Mundur, slider, kecepatan, dan tabel evaluasi yang tersorot otomatis).
+- **Simulasi Dinamis:** Pemutar 7 event perubahan bobot ruas untuk `Subtree Repair`, `Dynamic HDT`, dan `Static Kruskal`, visualisasi 2 subpohon saat edge terpotong, panel *Sebelum → Sesudah* + verifikasi oracle, serta tabel perbandingan statistik `solver.stats` ketiga algoritma berdampingan.
+- **Analisis:** Diagram batang perbandingan Semua Kandidat (`59.299,8`) vs SPT (`23.314,1`) vs MST (`9.122,5`), tabel interaktif 20 edge MST, dan catatan keterbatasan data.
+
+> **Catatan Demo Offline:** Ubin peta dasar membutuhkan koneksi internet. Jika internet tidak tersedia saat presentasi, pilih **Mode Polos (Offline)** pada dropdown Peta Dasar — seluruh 21 titik dan 68 jalur jalan asli tetap tampil penuh. Siapkan juga rekaman layar 1–2 menit sebagai cadangan demo.
