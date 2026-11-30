@@ -26,7 +26,7 @@ from config.settings import BASE_DIR, CASES_DIR
 NODES_FILE = BASE_DIR / "data" / "nodes.yaml"
 CACHE_FILE = BASE_DIR / "data" / "ors_matrix.json"
 OUT_FILE = CASES_DIR / "advanced" / "case_mst_papua.yaml"  # di luar glob test_all_scenarios
-ORS_URL = "https://api.openrouteservice.org/v2/matrix/driving-car"  # coba driving-hgv untuk truk
+ORS_URL = "https://api.heigit.org/openrouteservice/v2/matrix/driving-car"  # coba driving-hgv untuk truk
 
 
 def get_api_key():
