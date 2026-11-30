@@ -25,7 +25,7 @@ per operasi hampir konstan (α(V)). Total: pengurutan O(E log E) + O(E α(V)).
 
 | evaluasi ke- | edge | bobot | keputusan | total |
 |---|---|---|---|---|
-| 1 | Sentani – Bandara Sentani (2, 12) | 29,5 | diterima (23 tidak terhubung) | 29,5 |
+| 1 | Sentani – Bandara Sentani (2, 12) | 29,5 | diterima (2 dan 12 belum terhubung) | 29,5 |
 | 8 | Depapre – Bandara Sentani (1, 12) | 159,4 | ditolak: 1 dan 12 sudah terhubung lewat 2 | 442,1 |
 | 64 | Stockpile Tengah – BC Elelim (9, 10) | 2.207,8 | diterima, melengkapi V−1 edge | **9.122,5** |
 
@@ -49,7 +49,7 @@ Empat kasus:
 |---|---|---|
 | edge pohon **naik / ditutup** | lepas edge → pohon terpotong menjadi dua subpohon; pindai edge non-pohon yang melintasi potongan **hanya dari sisi yang lebih kecil**, ambil yang termurah, pasang sebagai pengganti | O(n + d_kecil) |
 | edge non-pohon **turun** | edge membentuk siklus dengan jalur pohon; cari edge terberat pada jalur itu dan tukar bila edge baru lebih ringan | O(n) |
-| edge pohon turun | struktur tidak berubah, hanya bobot diperbarui | O(n) |
+| edge pohon turun | struktur tidak berubah; bobot diperbarui dan total dihitung ulang dari V−1 edge MST | O(n) |
 | edge non-pohon naik | struktur tidak berubah | O(1) |
 
 `d_kecil` = jumlah edge yang menyentuh sisi potongan yang lebih kecil; setiap edge
@@ -59,8 +59,9 @@ seluruh graf pada setiap event (sebelumnya O(m log m) per event).
 
 **Invarian yang dijaga:** setelah setiap event, himpunan edge selalu (a) memiliki
 tepat V−1 edge, (b) terhubung, dan (c) tidak memiliki siklus. Ketiga sifat ini
-diperiksa ulang oleh oracle NetworkX pada pengujian C (120 event acak per
-algoritma, tanpa selisih).
+diperiksa ulang terhadap oracle NetworkX pada 120 event acak per algoritma
+(pemeriksaan lokal oleh B, tanpa selisih; test resmi menyusul di
+`tests/test_mst_dynamic.py` milik C).
 
 **Aturan tie:** pertukaran hanya terjadi bila edge baru *benar-benar* lebih
 ringan/berat, sehingga bobot sama tidak mengubah struktur dan hasil deterministik.
@@ -138,6 +139,11 @@ sertifikat MST      : 14.640 pemeriksaan (80 graf acak x 3 algoritma x 61
                       dan cycle property terpenuhi.
 ```
 
+Catatan: pemeriksaan acak dan sertifikat di atas dijalankan B secara lokal;
+skripnya belum masuk repo. Yang bisa direproduksi dari repo saat ini:
+`python -m scripts.verify_dynamic` (8 keadaan, oracle `data/dynamic_expected.json`).
+Test otomatis resmi akan ditulis C.
+
 Angka benchmark skala besar (n = 100 … 5.000) adalah tugas C (`scripts/bench_mst.py`)
 dan akan ditambahkan ke bagian ini setelah tersedia.
 
@@ -150,3 +156,13 @@ dan akan ditambahkan ke bagian ini setelah tersedia.
   bila model masukan memang terputus (lihat `docs/TRACE_CONTRACT.md` §4).
 * `dynamic_hdt` adalah versi sederhana; klaim kompleksitas HDT asli tidak berlaku
   untuk implementasi ini.
+
+---
+
+## Lampiran. Prim (`static_prim`), pembanding tambahan
+
+* Prim tumbuh dari satu titik dengan antrean prioritas (heap): ambil edge termurah yang menyeberangi potongan (sudah masuk pohon, belum), O(E log V).
+* Seperti Kruskal, Prim **membangun ulang dari nol** setiap event; ia bukan algoritma pemelihara pohon seperti `subtree_repair` dan `dynamic_hdt`. Perannya: pembanding "hitung ulang penuh" kedua.
+* Kunci heap `(bobot, a, b)` sama dengan aturan *tie* Kruskal, sehingga kedua algoritma menghasilkan himpunan edge yang sama, bukan hanya total yang sama.
+* Graf terputus: Prim dijalankan dari tiap komponen (hutan rentang minimum), sama dengan Kruskal.
+* Pengujian oleh B: delapan keadaan skenario dinamis cocok dengan oracle, dan 300 graf acak (bobot kecil agar banyak *tie*) dengan 4.500 pembaruan acak tanpa selisih terhadap NetworkX dan Kruskal.

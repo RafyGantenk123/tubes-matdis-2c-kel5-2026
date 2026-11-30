@@ -1,6 +1,6 @@
 # Kontrak Trace — Algoritma Spanning Tree
 
-**Pemilik:** Jen (074) · **Berlaku untuk:** `static_kruskal`, `subtree_repair`, `dynamic_hdt`
+**Pemilik:** Jen (074) · **Berlaku untuk:** `static_kruskal`, `subtree_repair`, `dynamic_hdt`, dan pembanding tambahan `static_prim`
 **Konsumen:** C (`tests/`, benchmark) dan D (`visualizer/`, replayer)
 **Status:** final (B2). Perubahan berikutnya wajib lewat PR dan meminta review C dan D.
 
@@ -29,6 +29,23 @@ Trace memakai infrastruktur bawaan `BaseGraphAlgorithm`, tidak ada format baru:
   bukan label. Urutan endpoint mengikuti arah edge di YAML.
 * `components` berisi daftar komponen, tiap komponen daftar id node terurut naik.
 * Contoh lengkap dan valid: `tests/fixtures/trace_example.json`.
+
+## 1b. Format masukan event (`handle_dynamic_event`)
+
+Ketiga algoritma menerima `dict` yang sama. Di YAML skenario, event ditulis dengan
+`target_edge`; runner/skrip (`run_mst.py`, `build_visualizer_data.py`,
+`verify_dynamic.py`) menerjemahkannya ke kunci `edge`.
+
+| Kunci | Wajib | Keterangan |
+|---|---|---|
+| `edge` | ya | `(u, v)` id node; arah boleh terbalik, dinormalisasi ke arah di graf |
+| `new_weight` | ya | bobot baru (`float`); `inf` berarti ruas ditutup |
+| `event_id` | tidak | bila kosong dipakai `step`, lalu `None`; hanya untuk label trace |
+| `type` | tidak | hanya `DYNAMIC_EDGE_WEIGHT` yang didukung (`SUPPORTED_EVENT_TYPES`) |
+
+Edge yang tidak ada di graf memunculkan `KeyError`. Kembalian: `(mst_edges, total_cost)`.
+
+---
 
 ## 2. Event trace
 
@@ -93,7 +110,7 @@ Keputusan yang disepakati B dan C:
 |---|---|
 | `operations` | jumlah **langkah dasar**: taksiran biaya pengurutan `m·log2(m)` + setiap panggilan `find`/`union` + setiap node dikunjungi + setiap edge dipindai |
 | `edges_examined` | edge yang dievaluasi Kruskal saat bangun awal; pada event dinamis = edge non-pohon lintas-potongan yang diuji |
-| `replacement_candidates` | kandidat pengganti lintas-potongan yang diuji (`0` untuk `static_kruskal`, yang menghitung ulang dari nol) |
+| `replacement_candidates` | kandidat pengganti lintas-potongan yang diuji (`0` untuk `static_kruskal` dan `static_prim`, yang menghitung ulang dari nol) |
 | `time_ms` | waktu `run()`; pada event = waktu total pemrosesan event |
 
 `stats` selalu berisi empat kunci di atas dengan tipe `int`, `int`, `int`, `float`.
@@ -119,3 +136,9 @@ potongan yang lebih kecil (bukan seluruh `m`, dan tanpa pengurutan ulang).
  "mutations": {"edges_count": 20, "total_cost": 9122.5,
                "rejected_count": 44, "edges_examined": 64}}
 ```
+
+---
+
+## Catatan `static_prim`
+
+Trace sama dengan `static_kruskal`: `EDGE_ADDED` (`evaluation_order` = urutan keluar dari heap), `EDGE_REJECTED` (`reason: cycle`, edge usang yang kedua ujungnya sudah di pohon), `MST_COMPLETE`. Kunci heap `(weight, a, b)` memakai aturan *tie* yang sama dengan Kruskal, sehingga himpunan edge identik. `edges_examined` = edge yang keluar dari heap; `operations` = jumlah push + pop heap.
