@@ -25,12 +25,16 @@ def bench(name, g, updates, seed=3):
     rng = random.Random(seed); g = g.copy()
     s = make_solver(name, model_from_nx(g))
     t0 = time.perf_counter(); s.run(); t_init = (time.perf_counter() - t0) * 1000
+    if hasattr(s, "delta_logs"):
+        s.delta_logs.clear()
     t_up, ops = 0.0, 0
     for _ in range(updates):
         (u, v), w = random_update(rng, g); g[u][v]["weight"] = w
         t0 = time.perf_counter(); s.handle_dynamic_event({"edge": (u, v), "new_weight": w})
         t_up += time.perf_counter() - t0
         ops += getattr(s, "stats", {}).get("operations", 0)
+        if hasattr(s, "delta_logs"):
+            s.delta_logs.clear()  # cegah memori membengkak: log trace menumpuk tiap update
     return t_init, t_up / max(updates, 1) * 1000, round(ops / max(updates, 1), 1)
 
 
@@ -42,7 +46,7 @@ def main():
     rows = []
     papua = nx.Graph(ScenarioLoader(CASE).build_graph_model().nx_graph)
     for name in [n for n in ALGOS if available(n)]:
-        for label, g, u in [("papua-21", papua, 50)] + [(f"sintetis-{n}", geometric(n), ups) for n in sizes]:
+        for label, g, u in [("papua-21", papua, 50)] + [(f"sintetis-{n}", geometric(n), min(ups, max(20, 200000 // n))) for n in sizes]:
             ti, tu, ops = bench(name, g, u)
             rows.append([name, label, g.number_of_nodes(), g.number_of_edges(), u, round(ti, 3), round(tu, 4), ops])
             print(rows[-1])
