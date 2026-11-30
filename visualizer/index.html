@@ -225,7 +225,7 @@
           </section>
         </div>
 
-        <!-- ========== TAB 2: PROSES MST / REPLAYER KRUSKAL (D4) ========== -->
+        <!-- ========== TAB 2: PROSES MST / REPLAYER KRUSKAL & PRIM (D4) ========== -->
         <div class="tab-panel" id="panel-replayer" role="tabpanel">
           <section class="panel-section">
             <div class="section-heading-row">
@@ -235,9 +235,25 @@
                     <polygon points="5 3 19 12 5 21 5 3"/>
                   </svg>
                 </span>
-                <span>Replayer Kruskal</span>
+                <span>Pemutar Proses MST</span>
               </h2>
               <span class="mini-badge" id="replayer-source-badge">static_kruskal</span>
+            </div>
+
+            <!-- Pilihan Algoritma Pembentuk MST (Kruskal vs Prim) -->
+            <div class="mode-switch" role="group" aria-label="Pilih algoritma replayer MST">
+              <button type="button" class="mode-btn active" id="btn-rep-algo-kruskal" data-rep-algo="static_kruskal">
+                Static Kruskal
+              </button>
+              <button type="button" class="mode-btn" id="btn-rep-algo-prim" data-rep-algo="static_prim">
+                Static Prim
+              </button>
+            </div>
+
+            <!-- Pilihan Titik Awal khusus Static Prim (default: 0 Pelabuhan Jayapura) -->
+            <div class="field-group hidden" id="rep-prim-root-wrap">
+              <label for="rep-prim-root" class="field-label">Titik Awal Prim</label>
+              <select id="rep-prim-root" class="select-input" aria-label="Pilih titik awal algoritma Prim"></select>
             </div>
 
             <!-- Kontrol Pemutar -->
@@ -328,36 +344,144 @@
           </section>
         </div>
 
-        <!-- ========== TAB 3: SIMULASI DINAMIS (PERSIAPAN D5) ========== -->
+        <!-- ========== TAB 3: SIMULASI DINAMIS (D5) ========== -->
         <div class="tab-panel" id="panel-dynamic" role="tabpanel">
+          <!-- Pemilih Algoritma & Kontrol Pemutar Event -->
           <section class="panel-section">
-            <h2 class="section-heading">
-              <span class="heading-icon">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
-                </svg>
-              </span>
-              <span>Simulasi Event Dinamis</span>
-            </h2>
+            <div class="section-heading-row">
+              <h2 class="section-heading">
+                <span class="heading-icon">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+                  </svg>
+                </span>
+                <span>Simulasi Dinamis</span>
+              </h2>
+              <span class="mini-badge" id="dyn-scenario-badge">7 Event</span>
+            </div>
 
-            <div class="coming-soon-card" id="dynamic-placeholder">
-              <div class="coming-badge">Menunggu Integrasi A8 &amp; B5/B6</div>
+            <div id="dyn-unavailable" class="coming-soon-card hidden">
+              <div class="coming-badge">Data Dinamis Belum Tersedia</div>
               <h3>Mode Perbaikan MST Dinamis</h3>
               <p>
-                Halaman ini disiapkan untuk mensimulasikan perubahan bobot ruas secara dinamis
-                (hujan, longsor/penutupan ruas, perbaikan jalan) menggunakan algoritma
-                <strong>Subtree Repair</strong> dan <strong>Dynamic HDT</strong>.
-              </p>
-              <ul class="checklist-mini">
-                <li><strong>A8 (Rafy):</strong> <code>case_mst_papua_dynamic.yaml</code> &amp; <code>dynamic_expected.json</code></li>
-                <li><strong>B5 (Lunaraya):</strong> <code>subtree_repair.py</code></li>
-                <li><strong>B6 (Lunaraya):</strong> <code>dynamic_hdt.py</code></li>
-              </ul>
-              <p class="helper-note">
-                Begitu data skenario dinamis dan algoritma digabung ke <code>main</code>, jalankan ulang
-                <code>python -m scripts.build_visualizer_data</code> untuk mengaktifkan mode ini.
+                Jalankan <code>python -m scripts.build_visualizer_data</code> setelah skenario dinamis
+                dan algoritma tersedia.
               </p>
             </div>
+
+            <div id="dyn-content" class="dyn-stack">
+              <!-- Pilih Algoritma -->
+              <div class="field-group">
+                <label for="dyn-algo-select" class="field-label">Algoritma Pemeliharaan MST</label>
+                <select id="dyn-algo-select" class="select-input" aria-label="Pilih algoritma dinamis">
+                  <option value="subtree_repair" selected>Subtree Repair (Perbaikan Subpohon)</option>
+                  <option value="dynamic_hdt">Dynamic HDT (Holm–de Lichtenberg–Thorup)</option>
+                  <option value="static_kruskal">Static Kruskal (Hitung Ulang Penuh)</option>
+                  <option value="static_prim">Static Prim (Hitung Ulang Penuh)</option>
+                </select>
+              </div>
+
+              <!-- Tombol Kontrol Timeline Event -->
+              <div class="player-controls">
+                <button type="button" class="ctrl-btn" id="btn-dyn-reset" title="Kembali ke kondisi awal">
+                  &#x21BA; Awal
+                </button>
+                <button type="button" class="ctrl-btn" id="btn-dyn-prev" title="Event sebelumnya">
+                  &#x25C0; Prev
+                </button>
+                <button type="button" class="ctrl-btn ctrl-btn-play" id="btn-dyn-play" title="Putar semua event otomatis">
+                  &#x25B6; Play
+                </button>
+                <button type="button" class="ctrl-btn" id="btn-dyn-next" title="Event berikutnya">
+                  Next &#x25B6;
+                </button>
+              </div>
+
+              <!-- Kontrol 3 Fase Animasi Event (bisa di-freeze saat presentasi!) -->
+              <div class="phase-strip" id="dyn-phase-strip" role="group" aria-label="Fase animasi event">
+                <button type="button" class="phase-btn" data-phase="event">1. Event</button>
+                <button type="button" class="phase-btn" data-phase="process">2. Potong / Cek</button>
+                <button type="button" class="phase-btn active" data-phase="result">3. Hasil MST</button>
+              </div>
+
+              <!-- Banner Status Event Aktif -->
+              <div class="rep-status-banner rep-status-idle" id="dyn-status-banner">
+                <strong>Kondisi Awal (Event 0):</strong> MST statis Trans Papua (20 jalur, total biaya <strong>9.122,5</strong>). Pilih event di bawah atau tekan <strong>Play</strong>.
+              </div>
+
+              <!-- Kartu Sebelum -> Sesudah -->
+              <div class="before-after-card" id="dyn-before-after">
+                <div class="ba-header">
+                  <span class="ba-title">Perubahan MST (Sebelum &rarr; Sesudah)</span>
+                  <span class="oracle-badge hidden" id="dyn-oracle-badge">&#x2713; Cocok Oracle</span>
+                </div>
+                <div class="ba-costs">
+                  <div class="ba-box">
+                    <span class="kpi-tile-label">Sebelum</span>
+                    <strong id="dyn-cost-before">9.122,5</strong>
+                  </div>
+                  <div class="ba-arrow">&rarr;</div>
+                  <div class="ba-box ba-box-after">
+                    <span class="kpi-tile-label">Sesudah</span>
+                    <strong id="dyn-cost-after">9.122,5</strong>
+                  </div>
+                  <div class="ba-delta" id="dyn-cost-delta">0,0</div>
+                </div>
+                <div class="ba-diff" id="dyn-edge-diff">Belum ada event dijalankan.</div>
+              </div>
+            </div>
+          </section>
+
+          <hr class="section-divider" />
+
+          <!-- Garis Waktu 7 Event -->
+          <section class="panel-section" id="dyn-timeline-section">
+            <div class="section-heading-row">
+              <h2 class="section-heading">
+                <span class="heading-icon">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1">
+                    <circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/>
+                  </svg>
+                </span>
+                <span>Garis Waktu Event</span>
+              </h2>
+              <span class="helper-inline" id="dyn-step-label">Event 0 / 7</span>
+            </div>
+            <div class="timeline-list" id="dyn-timeline-list"></div>
+          </section>
+
+          <hr class="section-divider" />
+
+          <!-- Perbandingan solver.stats 3 Algoritma Berdampingan -->
+          <section class="panel-section" id="dyn-stats-section">
+            <div class="section-heading-row">
+              <h2 class="section-heading">
+                <span class="heading-icon">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1">
+                    <rect x="4" y="13" width="4" height="7" rx="1"/>
+                    <rect x="10" y="9" width="4" height="11" rx="1"/>
+                    <rect x="16" y="4" width="4" height="16" rx="1"/>
+                  </svg>
+                </span>
+                <span>Statistik Simulasi Dinamis</span>
+              </h2>
+              <span class="helper-inline" id="dyn-stats-scope">Total 7 Event</span>
+            </div>
+            <div class="stats-table-wrap">
+              <table class="data-table stats-compare-table">
+                <thead>
+                  <tr>
+                    <th>Metrik</th>
+                    <th class="num">Kruskal</th>
+                    <th class="num">Prim</th>
+                    <th class="num">Subtree</th>
+                    <th class="num">HDT</th>
+                  </tr>
+                </thead>
+                <tbody id="dyn-stats-body"></tbody>
+              </table>
+            </div>
+            <p class="helper-note" id="dyn-stats-note"></p>
           </section>
         </div>
 
@@ -376,6 +500,37 @@
             </h2>
             <div class="bar-chart" id="summary-bar-chart"></div>
             <p class="helper-note" id="summary-savings-text"></p>
+          </section>
+
+          <hr class="section-divider" />
+
+          <!-- Perbandingan Algoritma: Kruskal vs Prim vs Dinamis -->
+          <section class="panel-section">
+            <div class="section-heading-row">
+              <h2 class="section-heading">
+                <span class="heading-icon">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M18 20V10M12 20V4M6 20v-6"/>
+                  </svg>
+                </span>
+                <span>Perbandingan Algoritma</span>
+              </h2>
+              <span class="helper-inline">Statis &amp; 7 Event</span>
+            </div>
+            <div class="stats-table-wrap">
+              <table class="data-table stats-compare-table">
+                <thead>
+                  <tr>
+                    <th>Algoritma</th>
+                    <th>Tipe</th>
+                    <th class="num">Op. Awal</th>
+                    <th class="num">Op. 7 Ev</th>
+                  </tr>
+                </thead>
+                <tbody id="summary-algo-body"></tbody>
+              </table>
+            </div>
+            <p class="helper-note" id="summary-algo-insight"></p>
           </section>
 
           <hr class="section-divider" />
@@ -479,6 +634,32 @@
             <div class="legend-item">
               <span class="legend-line legend-line-rej"></span>
               <span>Ditolak (Siklus)</span>
+            </div>
+          </div>
+          <div class="legend-section hidden" id="legend-lines-dynamic">
+            <div class="legend-item">
+              <span class="legend-line legend-line-dyn-event"></span>
+              <span>Event Bobot Berubah</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-line legend-line-rej"></span>
+              <span>Edge Pohon Dilepas</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-line legend-line-sub-a"></span>
+              <span>Subpohon A / Pengganti</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-line legend-line-sub-b"></span>
+              <span>Subpohon B (Terpotong)</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-line legend-line-mst"></span>
+              <span>MST Aktif / Baru</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-line legend-line-nochange"></span>
+              <span>Tidak Berubah (NO_CHANGE)</span>
             </div>
           </div>
         </div>
