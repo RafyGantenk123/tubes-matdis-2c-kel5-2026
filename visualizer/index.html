@@ -1,0 +1,591 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Optimasi Jaringan Logistik Material — Visualisasi MST Trans Papua</title>
+  <link rel="stylesheet" href="vendor/leaflet.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- ================= HEADER UTAMA (INDIGO GRADIENT) ================= -->
+  <header class="topbar">
+    <div class="topbar-brand">
+      <!-- Ilustrasi mini crane & paket logistik (SVG offline) -->
+      <div class="brand-illustration" aria-hidden="true">
+        <svg viewBox="0 0 56 44" width="48" height="38" fill="none">
+          <!-- Crane -->
+          <path d="M8 40V8M8 10H34M8 16L17 10M30 10V18" stroke="#dbeafe" stroke-width="2" stroke-linecap="round"/>
+          <path d="M4 40H14" stroke="#93c5fd" stroke-width="2.5" stroke-linecap="round"/>
+          <!-- Paket Logistik 3D -->
+          <path d="M22 22L34 16L46 22V36L34 42L22 36V22Z" fill="#f59e0b"/>
+          <path d="M22 22L34 28L46 22L34 16L22 22Z" fill="#fbbf24"/>
+          <path d="M34 28V42L46 36V22L34 28Z" fill="#d97706"/>
+          <path d="M28 19L40 25" stroke="#fef3c7" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <span class="brand-kicker">Kelompok 5 · Matematika Diskrit</span>
+        <h1 id="app-title">Optimasi Jaringan Logistik Material</h1>
+      </div>
+    </div>
+
+    <!-- Navigasi Tab Utama di Topbar -->
+    <nav class="topbar-nav" role="tablist" aria-label="Menu Utama Aplikasi">
+      <button type="button" class="nav-pill active" id="tab-btn-map" role="tab" aria-selected="true" data-tab="map">
+        <svg class="nav-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6"/>
+          <line x1="9" y1="3" x2="9" y2="18"/>
+          <line x1="15" y1="6" x2="15" y2="21"/>
+        </svg>
+        <span>Peta Jaringan</span>
+      </button>
+
+      <button type="button" class="nav-pill" id="tab-btn-replayer" role="tab" aria-selected="false" data-tab="replayer">
+        <svg class="nav-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="6" cy="12" r="2.5"/>
+          <circle cx="18" cy="6" r="2.5"/>
+          <circle cx="18" cy="18" r="2.5"/>
+          <line x1="8.3" y1="10.9" x2="15.7" y2="7.1"/>
+          <line x1="8.3" y1="13.1" x2="15.7" y2="16.9"/>
+        </svg>
+        <span>Proses MST</span>
+      </button>
+
+      <button type="button" class="nav-pill" id="tab-btn-dynamic" role="tab" aria-selected="false" data-tab="dynamic">
+        <svg class="nav-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="9"/>
+          <polygon points="10 8 16 12 10 16 10 8" fill="currentColor" stroke="none"/>
+        </svg>
+        <span>Simulasi Dinamis</span>
+      </button>
+
+      <button type="button" class="nav-pill" id="tab-btn-summary" role="tab" aria-selected="false" data-tab="summary">
+        <svg class="nav-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="13" width="4" height="7" rx="1"/>
+          <rect x="10" y="9" width="4" height="11" rx="1"/>
+          <rect x="16" y="4" width="4" height="16" rx="1"/>
+        </svg>
+        <span>Analisis</span>
+      </button>
+    </nav>
+
+    <!-- Indikator Status Geometri -->
+    <div class="topbar-status">
+      <span class="status-chip" id="pill-geometry">Memuat geometri...</span>
+    </div>
+  </header>
+
+  <!-- ================= WORKSPACE UTAMA ================= -->
+  <main class="workspace">
+    <!-- PANEL KIRI (KARTU MENGAMBANG BERDIMENSI) -->
+    <aside class="sidebar-shell" aria-label="Panel Kontrol dan Analisis MST">
+      <div class="sidebar-accent-tab" aria-hidden="true"></div>
+      <div class="sidebar-scroll">
+
+        <!-- ========== TAB 1: PETA JARINGAN (D3) ========== -->
+        <div class="tab-panel active" id="panel-map" role="tabpanel">
+          <!-- Seksi: Ringkasan Jaringan -->
+          <section class="panel-section">
+            <h2 class="section-heading">
+              <span class="heading-icon">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+                  <polyline points="2 12 12 17 22 12"/>
+                  <polyline points="2 17 12 22 22 17"/>
+                </svg>
+              </span>
+              <span>Ringkasan Jaringan</span>
+            </h2>
+
+            <div class="kpi-hero">
+              <span class="kpi-hero-label">Total Biaya MST (<span id="kpi-mst-count">20</span> Jalur)</span>
+              <strong class="kpi-hero-value" id="kpi-mst">-</strong>
+            </div>
+
+            <div class="kpi-pair">
+              <div class="kpi-tile">
+                <span class="kpi-tile-label">Hemat vs Kandidat</span>
+                <strong class="kpi-tile-value" id="kpi-save-cand">-</strong>
+                <span class="kpi-tile-sub" id="kpi-cand-total">-</span>
+              </div>
+              <div class="kpi-tile">
+                <span class="kpi-tile-label">Hemat vs SPT</span>
+                <strong class="kpi-tile-value" id="kpi-save-spt">-</strong>
+                <span class="kpi-tile-sub" id="kpi-spt-total">-</span>
+              </div>
+            </div>
+          </section>
+
+          <hr class="section-divider" />
+
+          <!-- Seksi: Pengaturan Tampilan -->
+          <section class="panel-section">
+            <h2 class="section-heading">
+              <span class="heading-icon">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="3"/>
+                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+                </svg>
+              </span>
+              <span>Pengaturan Tampilan</span>
+            </h2>
+
+            <div class="field-group">
+              <label for="select-basemap" class="field-label">Peta Dasar (Basemap)</label>
+              <div class="select-wrap">
+                <svg class="select-leading-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2">
+                  <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21 3 6"/>
+                  <line x1="9" y1="3" x2="9" y2="18"/>
+                  <line x1="15" y1="6" x2="15" y2="21"/>
+                </svg>
+                <select id="select-basemap" class="select-input select-with-icon" aria-label="Pilih peta dasar">
+                  <option value="esri_topo" selected>Topografi &amp; Medan Papua</option>
+                  <option value="esri_street">Peta Jalan (Esri Street)</option>
+                  <option value="osm_std">OpenStreetMap (localhost)</option>
+                  <option value="offline">Mode Polos (Offline)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <span class="field-label">Mode Tampilan Jalur</span>
+              <div class="mode-switch" role="group" aria-label="Pilih mode geometri jalur">
+                <button type="button" class="mode-btn active" id="btn-geom-road" data-mode="road">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                    <path d="M5 19L9 5M19 19L15 5M12 7v2M12 12v2M12 17v2"/>
+                  </svg>
+                  <span>Jalan Asli (ORS)</span>
+                </button>
+                <button type="button" class="mode-btn" id="btn-geom-straight" data-mode="straight">
+                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                    <circle cx="5" cy="12" r="2"/>
+                    <circle cx="19" cy="12" r="2"/>
+                    <line x1="8" y1="12" x2="16" y2="12" stroke-dasharray="2.5 2.5"/>
+                  </svg>
+                  <span>Garis Lurus</span>
+                </button>
+              </div>
+              <p class="helper-note" id="geom-note"></p>
+            </div>
+
+            <div class="checkbox-stack">
+              <label class="custom-check">
+                <input type="checkbox" id="chk-mst" checked />
+                <span class="check-box"></span>
+                <span class="check-text">Tampilkan Edge MST (<span id="count-mst">20</span>)</span>
+              </label>
+              <label class="custom-check">
+                <input type="checkbox" id="chk-candidates" checked />
+                <span class="check-box"></span>
+                <span class="check-text">Tampilkan Edge Kandidat (<span id="count-cand">48</span>)</span>
+              </label>
+              <label class="custom-check">
+                <input type="checkbox" id="chk-labels" />
+                <span class="check-box"></span>
+                <span class="check-text">Tampilkan Label Nama Titik</span>
+              </label>
+            </div>
+          </section>
+
+          <hr class="section-divider" />
+
+          <!-- Seksi: Fokus Cepat -->
+          <section class="panel-section">
+            <h2 class="section-heading">
+              <span class="heading-icon">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"/>
+                  <circle cx="12" cy="12" r="5"/>
+                  <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+                </svg>
+              </span>
+              <span>Fokus Cepat</span>
+            </h2>
+
+            <select id="select-node" class="select-input" aria-label="Pilih titik logistik">
+              <option value="">Pilih titik lokasi...</option>
+            </select>
+
+            <button type="button" class="btn-amber" id="btn-focus-stockpile">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+                <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+              </svg>
+              <span>Sorot Stockpile Tengah – BC Elelim</span>
+            </button>
+
+            <button type="button" class="btn-outline" id="btn-fit-bounds">
+              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <polyline points="23 4 23 10 17 10"/>
+                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>
+              </svg>
+              <span>Reset Peta (Fit Bounds)</span>
+            </button>
+          </section>
+        </div>
+
+        <!-- ========== TAB 2: PROSES MST / REPLAYER KRUSKAL (D4) ========== -->
+        <div class="tab-panel" id="panel-replayer" role="tabpanel">
+          <section class="panel-section">
+            <div class="section-heading-row">
+              <h2 class="section-heading">
+                <span class="heading-icon">
+                  <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                    <polygon points="5 3 19 12 5 21 5 3"/>
+                  </svg>
+                </span>
+                <span>Replayer Kruskal</span>
+              </h2>
+              <span class="mini-badge" id="replayer-source-badge">static_kruskal</span>
+            </div>
+
+            <!-- Kontrol Pemutar -->
+            <div class="player-controls">
+              <button type="button" class="ctrl-btn" id="btn-rep-reset" title="Reset ke awal">
+                &#x21BA; Reset
+              </button>
+              <button type="button" class="ctrl-btn" id="btn-rep-prev" title="Langkah sebelumnya">
+                &#x25C0; Mundur
+              </button>
+              <button type="button" class="ctrl-btn ctrl-btn-play" id="btn-rep-play" title="Putar / Jeda animasi">
+                &#x25B6; Play
+              </button>
+              <button type="button" class="ctrl-btn" id="btn-rep-next" title="Langkah berikutnya">
+                Maju &#x25B6;
+              </button>
+            </div>
+
+            <!-- Slider & Kecepatan -->
+            <div class="slider-card">
+              <div class="slider-meta">
+                <strong id="rep-step-label">Langkah 0 / 0</strong>
+                <label class="speed-select-wrap">
+                  <span>Kecepatan:</span>
+                  <select id="rep-speed" class="speed-select" aria-label="Kecepatan animasi replayer">
+                    <option value="1200">0.5&times;</option>
+                    <option value="650" selected>1&times;</option>
+                    <option value="320">2&times;</option>
+                    <option value="140">4&times;</option>
+                  </select>
+                </label>
+              </div>
+              <input type="range" id="rep-slider" class="step-slider" min="0" max="0" value="0" aria-label="Slider langkah Kruskal" />
+            </div>
+
+            <!-- Statistik Berjalan -->
+            <div class="rep-metrics">
+              <div class="rep-metric-box rep-metric-indigo">
+                <span class="kpi-tile-label">Biaya Berjalan</span>
+                <strong id="rep-running-cost">0,0</strong>
+              </div>
+              <div class="rep-metric-box">
+                <span class="kpi-tile-label">MST Terpilih</span>
+                <strong id="rep-edges-accepted">0 / 20</strong>
+              </div>
+              <div class="rep-metric-box">
+                <span class="kpi-tile-label">Ditolak</span>
+                <strong id="rep-edges-rejected">0</strong>
+              </div>
+            </div>
+
+            <!-- Banner Status Langkah Aktif -->
+            <div class="rep-status-banner rep-status-idle" id="rep-status-banner">
+              Tekan <strong>Play</strong> atau <strong>Maju</strong> untuk memutar langkah evaluasi Kruskal satu per satu.
+            </div>
+          </section>
+
+          <hr class="section-divider" />
+
+          <!-- Tabel Urutan Evaluasi Edge -->
+          <section class="panel-section">
+            <div class="section-heading-row">
+              <h2 class="section-heading">
+                <span class="heading-icon">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1">
+                    <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
+                    <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
+                  </svg>
+                </span>
+                <span>Urutan Evaluasi Edge</span>
+              </h2>
+              <span class="helper-inline" id="rep-table-count">0 edge</span>
+            </div>
+
+            <div class="table-scroll" id="rep-table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Ruas (Dari &harr; Ke)</th>
+                    <th class="num">Bobot</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+                <tbody id="rep-table-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+        <!-- ========== TAB 3: SIMULASI DINAMIS (PERSIAPAN D5) ========== -->
+        <div class="tab-panel" id="panel-dynamic" role="tabpanel">
+          <section class="panel-section">
+            <h2 class="section-heading">
+              <span class="heading-icon">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/>
+                </svg>
+              </span>
+              <span>Simulasi Event Dinamis</span>
+            </h2>
+
+            <div class="coming-soon-card" id="dynamic-placeholder">
+              <div class="coming-badge">Menunggu Integrasi A8 &amp; B5/B6</div>
+              <h3>Mode Perbaikan MST Dinamis</h3>
+              <p>
+                Halaman ini disiapkan untuk mensimulasikan perubahan bobot ruas secara dinamis
+                (hujan, longsor/penutupan ruas, perbaikan jalan) menggunakan algoritma
+                <strong>Subtree Repair</strong> dan <strong>Dynamic HDT</strong>.
+              </p>
+              <ul class="checklist-mini">
+                <li><strong>A8 (Rafy):</strong> <code>case_mst_papua_dynamic.yaml</code> &amp; <code>dynamic_expected.json</code></li>
+                <li><strong>B5 (Lunaraya):</strong> <code>subtree_repair.py</code></li>
+                <li><strong>B6 (Lunaraya):</strong> <code>dynamic_hdt.py</code></li>
+              </ul>
+              <p class="helper-note">
+                Begitu data skenario dinamis dan algoritma digabung ke <code>main</code>, jalankan ulang
+                <code>python -m scripts.build_visualizer_data</code> untuk mengaktifkan mode ini.
+              </p>
+            </div>
+          </section>
+        </div>
+
+        <!-- ========== TAB 4: ANALISIS & RINGKASAN (D6) ========== -->
+        <div class="tab-panel" id="panel-summary" role="tabpanel">
+          <section class="panel-section">
+            <h2 class="section-heading">
+              <span class="heading-icon">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1">
+                  <rect x="4" y="13" width="4" height="7" rx="1"/>
+                  <rect x="10" y="9" width="4" height="11" rx="1"/>
+                  <rect x="16" y="4" width="4" height="16" rx="1"/>
+                </svg>
+              </span>
+              <span>Perbandingan Biaya</span>
+            </h2>
+            <div class="bar-chart" id="summary-bar-chart"></div>
+            <p class="helper-note" id="summary-savings-text"></p>
+          </section>
+
+          <hr class="section-divider" />
+
+          <section class="panel-section">
+            <div class="section-heading-row">
+              <h2 class="section-heading">
+                <span class="heading-icon">
+                  <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.1">
+                    <rect x="3" y="4" width="18" height="16" rx="2"/>
+                    <line x1="3" y1="10" x2="21" y2="10"/>
+                    <line x1="9" y1="10" x2="9" y2="20"/>
+                  </svg>
+                </span>
+                <span>Tabel 20 Edge MST</span>
+              </h2>
+              <span class="helper-inline">Klik baris untuk zoom</span>
+            </div>
+            <div class="table-scroll table-scroll-tall">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>Ruas</th>
+                    <th class="num">km</th>
+                    <th class="num">Med</th>
+                    <th class="num">Bobot</th>
+                    <th class="num">Kum.</th>
+                  </tr>
+                </thead>
+                <tbody id="summary-mst-body"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <hr class="section-divider" />
+
+          <section class="panel-section">
+            <h2 class="section-heading">
+              <span class="heading-icon">
+                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9"/>
+                  <line x1="12" y1="8" x2="12" y2="12"/>
+                  <line x1="12" y1="16" x2="12.01" y2="16"/>
+                </svg>
+              </span>
+              <span>Catatan Keterbatasan Data</span>
+            </h2>
+            <ul class="limitations-list" id="summary-limitations"></ul>
+          </section>
+        </div>
+
+      </div>
+    </aside>
+
+    <!-- KOLOM KANAN: KARTU PETA + STRIP STATISTIK BAWAH -->
+    <div class="main-column">
+      <!-- Kartu Peta Leaflet -->
+      <section class="map-card" aria-label="Peta Jaringan Logistik Papua">
+        <div id="map"></div>
+
+        <!-- Tombol Cepat Ganti Basemap di Pojok Kanan Atas Peta -->
+        <button type="button" class="map-float-btn" id="btn-cycle-basemap" title="Ganti jenis peta dasar (Topografi / Jalan / Polos)">
+          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"/>
+            <polyline points="2 12 12 17 22 12"/>
+            <polyline points="2 17 12 22 22 17"/>
+          </svg>
+        </button>
+
+        <!-- Peringatan ringan bila ubin peta offline -->
+        <div id="tile-warning" class="tile-warning hidden" role="status">
+          Ubin peta tidak termuat (offline). Titik dan jalur MST tetap ditampilkan.
+        </div>
+
+        <!-- Legenda Mengambang di Pojok Kanan Bawah Peta (Glassmorphism) -->
+        <div class="map-legend" id="map-legend" aria-label="Legenda Peta">
+          <div class="legend-header">Legenda Titik</div>
+          <div class="legend-section" id="legend-categories"></div>
+          <div class="legend-divider"></div>
+          <div class="legend-header">Legenda Jalur</div>
+          <div class="legend-section" id="legend-lines-static">
+            <div class="legend-item">
+              <span class="legend-line legend-line-mst"></span>
+              <span>Edge MST (<span id="legend-mst-count">20</span>)</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-line legend-line-cand"></span>
+              <span>Edge Kandidat (<span id="legend-cand-count">48</span>)</span>
+            </div>
+          </div>
+          <div class="legend-section hidden" id="legend-lines-replayer">
+            <div class="legend-item">
+              <span class="legend-line legend-line-eval"></span>
+              <span>Sedang Dievaluasi</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-line legend-line-mst"></span>
+              <span>Diterima (Masuk MST)</span>
+            </div>
+            <div class="legend-item">
+              <span class="legend-line legend-line-rej"></span>
+              <span>Ditolak (Siklus)</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Strip Ringkasan Bawah (Elevated Summary Bar) -->
+      <footer class="bottom-strip" aria-label="Ringkasan Data Jaringan">
+        <div class="strip-brand">
+          <!-- Ilustrasi mini kotak logistik & rambu forklift -->
+          <div class="strip-art" aria-hidden="true">
+            <svg viewBox="0 0 64 52" width="54" height="44" fill="none">
+              <!-- Rambu kuning -->
+              <path d="M31 4L47 30H15L31 4Z" fill="#facc15" stroke="#1e293b" stroke-width="2.5" stroke-linejoin="round"/>
+              <path d="M27 23H35M29 17V23M35 19L37 23" stroke="#1e293b" stroke-width="2" stroke-linecap="round"/>
+              <!-- Kotak bawah -->
+              <path d="M8 31L22 25L36 31V44L22 50L8 44V31Z" fill="#f59e0b"/>
+              <path d="M8 31L22 37L36 31L22 25L8 31Z" fill="#fcd34d"/>
+              <path d="M22 37V50L36 44V31L22 37Z" fill="#d97706"/>
+              <path d="M34 34L45 29L56 34V45L45 50L34 45V34Z" fill="#fb923c"/>
+              <path d="M34 34L45 39L56 34L45 29L34 34Z" fill="#fed7aa"/>
+              <path d="M45 39V50L56 45V34L45 39Z" fill="#ea580c"/>
+            </svg>
+          </div>
+          <div class="strip-title-wrap">
+            <strong>Jaringan Logistik</strong>
+            <span>Material Trans Papua</span>
+          </div>
+        </div>
+
+        <div class="strip-metrics">
+          <div class="strip-stat">
+            <span class="strip-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/>
+                <circle cx="12" cy="10" r="3"/>
+              </svg>
+            </span>
+            <div>
+              <strong id="strip-nodes">21</strong>
+              <span>Titik Lokasi</span>
+            </div>
+          </div>
+
+          <div class="strip-stat">
+            <span class="strip-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="6" cy="12" r="2.5"/>
+                <circle cx="18" cy="6" r="2.5"/>
+                <circle cx="18" cy="18" r="2.5"/>
+                <line x1="8.3" y1="10.9" x2="15.7" y2="7.1"/>
+                <line x1="8.3" y1="13.1" x2="15.7" y2="16.9"/>
+              </svg>
+            </span>
+            <div>
+              <strong id="strip-candidates">68</strong>
+              <span>Jalur Kandidat</span>
+            </div>
+          </div>
+
+          <div class="strip-stat">
+            <span class="strip-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="5" r="2.3"/>
+                <circle cx="5" cy="19" r="2.3"/>
+                <circle cx="19" cy="19" r="2.3"/>
+                <circle cx="12" cy="13" r="2"/>
+                <line x1="12" y1="7.3" x2="12" y2="11"/>
+                <line x1="10.4" y1="14.2" x2="6.6" y2="17.4"/>
+                <line x1="13.6" y1="14.2" x2="17.4" y2="17.4"/>
+              </svg>
+            </span>
+            <div>
+              <strong id="strip-mst-edges">20</strong>
+              <span>Jalur MST</span>
+            </div>
+          </div>
+
+          <div class="strip-stat">
+            <span class="strip-icon">
+              <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <ellipse cx="10" cy="7" rx="6" ry="2.6"/>
+                <path d="M4 7v5c0 1.4 2.7 2.6 6 2.6s6-1.2 6-2.6V7"/>
+                <path d="M4 12v5c0 1.4 2.7 2.6 6 2.6 1.5 0 2.9-.2 4-.7"/>
+                <circle cx="17.5" cy="16.5" r="3.5"/>
+              </svg>
+            </span>
+            <div>
+              <strong id="strip-total-cost">9.122,5</strong>
+              <span>Total Biaya (MST)</span>
+            </div>
+          </div>
+        </div>
+      </footer>
+    </div>
+  </main>
+
+  <!-- Error fallback bila data.js belum dibangun -->
+  <div id="data-error" class="data-error hidden">
+    <div class="data-error-box">
+      <h2>Data visualisasi tidak ditemukan</h2>
+      <p>Pastikan <code>visualizer/data/data.js</code> sudah dibuat dengan menjalankan:</p>
+      <pre>python -m scripts.build_visualizer_data</pre>
+    </div>
+  </div>
+
+  <script src="vendor/leaflet.js"></script>
+  <script src="data/data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
