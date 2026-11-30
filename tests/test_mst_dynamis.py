@@ -7,7 +7,7 @@ import pytest
 from tests.mst_helpers import (ALGOS, available, make_solver, model_from_nx,
                                random_connected_graph, random_update, total)
 
-SEEDS, UPDATES = 40, 30   # naikkan ke 200 x 50 untuk run penuh (lihat README C4)
+SEEDS, UPDATES = 200, 50   # naikkan ke 200 x 50 untuk run penuh (lihat README C4)
 
 
 def skip_unless(name):

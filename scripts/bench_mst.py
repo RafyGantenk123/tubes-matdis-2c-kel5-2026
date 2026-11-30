@@ -25,12 +25,13 @@ def bench(name, g, updates, seed=3):
     rng = random.Random(seed); g = g.copy()
     s = make_solver(name, model_from_nx(g))
     t0 = time.perf_counter(); s.run(); t_init = (time.perf_counter() - t0) * 1000
-    t_up = 0.0
+    t_up, ops = 0.0, 0
     for _ in range(updates):
         (u, v), w = random_update(rng, g); g[u][v]["weight"] = w
         t0 = time.perf_counter(); s.handle_dynamic_event({"edge": (u, v), "new_weight": w})
         t_up += time.perf_counter() - t0
-    return t_init, t_up / max(updates, 1) * 1000, getattr(s, "stats", {}).get("operations", "")
+        ops += getattr(s, "stats", {}).get("operations", 0)
+    return t_init, t_up / max(updates, 1) * 1000, round(ops / max(updates, 1), 1)
 
 
 def main():
@@ -52,4 +53,3 @@ def main():
 
 if __name__ == "__main__":
     main()
-    

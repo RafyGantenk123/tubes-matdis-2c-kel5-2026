@@ -1,1 +1,10 @@
 algoritma,graf,n,m,update,ms_run_awal,ms_per_update,operations
+static_kruskal,papua-21,21,68,50,8.525,5.7469,732.0
+static_kruskal,sintetis-100,100,619,50,16.233,21.8526,8204.6
+static_kruskal,sintetis-500,500,3419,50,85.957,70.3284,50052.5
+subtree_repair,papua-21,21,68,50,2.08,0.0871,11.5
+subtree_repair,sintetis-100,100,619,50,12.118,0.1736,35.4
+subtree_repair,sintetis-500,500,3419,50,48.048,0.7689,140.9
+dynamic_hdt,papua-21,21,68,50,1.425,0.0782,11.5
+dynamic_hdt,sintetis-100,100,619,50,11.373,0.1425,35.4
+dynamic_hdt,sintetis-500,500,3419,50,65.013,0.7388,140.9
