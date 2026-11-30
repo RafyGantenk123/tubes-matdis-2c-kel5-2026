@@ -4,6 +4,8 @@ Proyek ini adalah *starter kit* pembelajaran dan eksperimen algoritma graf berba
 
 Tujuan utama dari arsitektur ini adalah menyediakan fondasi kode yang modular, efisien, dan siap digunakan oleh mahasiswa untuk analisis *white-box trace* algoritma graf dasar (Baseline) hingga State-of-the-Art (SOTA).
 
+> 🎬 **Video Demo:** [Matdis Video (Google Drive)]() — rekaman demo simulasi dan aplikasi visualisasi web.
+
 ---
 
 ## 📐 Arsitektur & Prinsip Desain (SOLID)
@@ -49,12 +51,24 @@ matdis-sota-starterkit/
 │
 ├── cases/                         # Data-Driven Scenario Management
 │   ├── scenario_loader.py         # YAML Parser to SpatialGraphModel
-│   └── scenarios/                 # Naskah Kasus YAML (28 Kasus)
+│   └── scenarios/                 # Naskah Kasus YAML (28 Kasus + skenario MST Papua)
+│       └── case_mst_papua_dynamic.yaml  # Skenario 7 event dinamis (Kelompok 5)
 │
 ├── algorithms/                    # Algorithm Implementations
 │   ├── registry.py                # AlgorithmRegistry (Factory + Alias Kategori)
 │   └── pathfinding/
 │       └── static_dijkstra.py     # Baseline Dijkstra Parent Implementation
+│
+├── data/                          # Data Pendukung Proyek MST (Kelompok 5)
+│   ├── route_geometry.json        # Geometri jalan asli Trans Papua (ORS/OSM)
+│   └── dynamic_expected.json      # Hasil acuan (oracle) skenario dinamis
+│
+├── visualizer/                    # Aplikasi Web Statis (tanpa backend)
+│   ├── index.html                 # Entry point: klik dua kali untuk membuka
+│   ├── vendor/                    # Leaflet offline
+│   └── data/data.js               # Data gabungan hasil build_visualizer_data
+│
+├── output/                        # Hasil ekspor trace JSON & gambar PNG
 │
 ├── tests/                         # AUTOMATED TESTING & SCAFFOLDING (PyTest Ready)
 │   ├── test_scenario_loader.py    # Unit Test YAML Loader & Graph Builder
@@ -65,7 +79,9 @@ matdis-sota-starterkit/
 └── scripts/                       # EXECUTION RUNNERS (Simulations & Benchmarks)
     ├── cli_utils.py               # Resolver Path Skenario (file/folder/--all)
     ├── run_simulation.py          # Entry Point Utama: Visualisasi + Export JSON
-    └── run_benchmark.py           # Entry Point Benchmark: Runtime & Step Count
+    ├── run_benchmark.py           # Entry Point Benchmark: Runtime & Step Count
+    ├── run_mst.py                 # Entry Point MST: Kruskal / Subtree Repair / HDT
+    └── build_visualizer_data.py   # Builder data.js untuk aplikasi web
 ```
 
 ---
@@ -273,3 +289,56 @@ def test_audit_sota_algorithm():
 4. Analisis Performa & Trade-off (python -m scripts.run_benchmark)
    -> Mencatat runtime (ms) dan total steps untuk laporan/TA
 ```
+
+---
+
+## 🗺️ Optimasi Jaringan Logistik Material Trans Papua — MST & Aplikasi Web (Kelompok 5)
+
+Proyek Kelompok 5 memodelkan jaringan logistik **21 titik lokasi** dan **68 jalur kandidat** di koridor Trans Papua menggunakan tiga algoritma **Minimum Spanning Tree (MST)**:
+- `static_kruskal` — Kruskal + Union-Find (hitung ulang penuh)
+- `subtree_repair` — Perbaikan subpohon lokal saat bobot ruas berubah
+- `dynamic_hdt` — Pemeliharaan MST dinamis bergaya Holm–de Lichtenberg–Thorup (HDT)
+
+### 🎬 Video Demo
+
+Rekaman demo (simulasi CLI MST dan aplikasi visualisasi web) tersedia di folder Google Drive berikut:
+
+👉 **[Matdis Video — Google Drive]()**
+
+### 1. Menjalankan CLI Runner MST (`scripts/run_mst.py`)
+
+Menjalankan ketiga algoritma MST terhadap skenario statis, mencetak tabel 20 edge terpilih, mengekspor trace JSON, serta menyimpan gambar PNG ke folder `output/`:
+
+```bash
+# Jalankan semua algoritma MST yang terdaftar (headless, simpan PNG ke output/)
+python -m scripts.run_mst
+
+# Tampilkan jendela gambar Matplotlib secara interaktif
+python -m scripts.run_mst --show
+
+# Jalankan algoritma spesifik saja (static_kruskal | subtree_repair | dynamic_hdt)
+python -m scripts.run_mst -a static_kruskal
+```
+
+### 2. Membangun Data Aplikasi Web (`scripts/build_visualizer_data.py`)
+
+Menggabungkan skenario statis, geometri jalan asli (`data/route_geometry.json`), trace ketiga algoritma, skenario 7 event dinamis (`case_mst_papua_dynamic.yaml` + `data/dynamic_expected.json`), dan ringkasan perbandingan biaya menjadi satu berkas JavaScript (`visualizer/data/data.js`):
+
+```bash
+python -m scripts.build_visualizer_data
+```
+
+### 3. Membuka Aplikasi Visualisasi Web (`visualizer/index.html`)
+
+Aplikasi web bersifat **statis sepenuhnya** (menggunakan Leaflet offline di `visualizer/vendor/` dan memuat data dari `visualizer/data/data.js`), sehingga **tidak memerlukan server backend**:
+
+1. Buka folder `visualizer/` di File Explorer.
+2. **Klik dua kali** file `visualizer/index.html` untuk membukanya langsung di browser (Chrome / Edge / Firefox).
+
+**Fitur utama yang tersedia:**
+- **Peta Jaringan:** 21 marker berwarna sesuai kategori titik, 68 jalur jalan asli Trans Papua (ORS/OSM), toggle **Jalan Asli ↔ Garis Lurus**, pemilih peta dasar (Esri Topo, Esri Street, Mode Polos Offline), dan popup detail jarak, medan, bobot, serta validasi.
+- **Proses MST (Replayer Kruskal):** Animasi langkah demi langkah pemilihan 20 edge MST dan penolakan 44 edge siklus (Play/Pause, Maju/Mundur, slider, kecepatan, dan tabel evaluasi yang tersorot otomatis).
+- **Simulasi Dinamis:** Pemutar 7 event perubahan bobot ruas untuk `Subtree Repair`, `Dynamic HDT`, dan `Static Kruskal`, visualisasi 2 subpohon saat edge terpotong, panel *Sebelum → Sesudah* + verifikasi oracle, serta tabel perbandingan statistik `solver.stats` ketiga algoritma berdampingan.
+- **Analisis:** Diagram batang perbandingan Semua Kandidat (`59.299,8`) vs SPT (`23.314,1`) vs MST (`9.122,5`), tabel interaktif 20 edge MST, dan catatan keterbatasan data.
+
+> **Catatan Demo Offline:** Ubin peta dasar membutuhkan koneksi internet. Jika internet tidak tersedia saat presentasi, pilih **Mode Polos (Offline)** pada dropdown Peta Dasar — seluruh 21 titik dan 68 jalur jalan asli tetap tampil penuh. Sebagai cadangan demo, gunakan rekaman layar pada folder [Matdis Video]().
