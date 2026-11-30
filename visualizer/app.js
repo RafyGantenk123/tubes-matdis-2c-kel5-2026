@@ -48,7 +48,7 @@
     return;
   }
 
-  const { scenario, routes, summary, traces = {}, validation = {} } = DATA;
+  const { scenario, routes, summary, traces = {}, dynamic = {}, validation = {} } = DATA;
   const hasRoadGeometry = Boolean(routes.meta && routes.meta.has_road_geometry);
 
   const edgeByKey = new Map();
@@ -184,10 +184,11 @@
   // Skala jarak metrik (km) di pojok kiri bawah peta
   L.control.scale({ metric: true, imperial: false, position: "bottomleft", maxWidth: 150 }).addTo(map);
 
-  // Layer Group Statis & Replayer
+  // Layer Group Statis, Replayer, & Simulasi Dinamis
   const candidateLayerGroup = L.layerGroup().addTo(map);
   const mstLayerGroup = L.layerGroup().addTo(map);
   const replayerLayerGroup = L.layerGroup();
+  const dynamicLayerGroup = L.layerGroup();
   const nodeLayerGroup = L.layerGroup().addTo(map);
 
   // Koleksi referensi objek peta
@@ -271,9 +272,50 @@
     `;
   }
 
+  function decodePolyline(encoded, precision = 5) {
+    if (!encoded) return [];
+    const coords = [];
+    const factor = Math.pow(10, precision);
+    let index = 0;
+    let lat = 0;
+    let lng = 0;
+    while (index < encoded.length) {
+      for (let coordIdx = 0; coordIdx < 2; coordIdx += 1) {
+        let shift = 0;
+        let result = 0;
+        let b;
+        do {
+          b = encoded.charCodeAt(index++) - 63;
+          result |= (b & 0x1f) << shift;
+          shift += 5;
+        } while (b >= 0x20);
+        const delta = (result & 1) ? ~(result >> 1) : (result >> 1);
+        if (coordIdx === 0) lat += delta;
+        else lng += delta;
+      }
+      coords.push([lat / factor, lng / factor]);
+    }
+    return coords;
+  }
+
+  const polylinePrecision = Number((routes.meta && routes.meta.polyline_precision) || 5);
+  const decodedRouteCache = new Map();
+
   function getCoordsForMode(route, mode) {
-    if (mode === "road" && route && !route.fallback && Array.isArray(route.coords) && route.coords.length >= 2) {
-      return route.coords;
+    if (mode === "road" && route && !route.fallback) {
+      if (Array.isArray(route.coords) && route.coords.length >= 2) {
+        return route.coords;
+      }
+      if (route.polyline) {
+        if (!decodedRouteCache.has(route.polyline)) {
+          decodedRouteCache.set(
+            route.polyline,
+            decodePolyline(route.polyline, polylinePrecision)
+          );
+        }
+        const decoded = decodedRouteCache.get(route.polyline);
+        if (decoded && decoded.length >= 2) return decoded;
+      }
     }
     return (route && route.straight_coords) || (route && route.coords) || [];
   }
@@ -428,6 +470,8 @@
 
     if (state.activeTab === "replayer") {
       renderReplayerStep(replayer.currentIndex, replayer.isEvaluatingPhase);
+    } else if (state.activeTab === "dynamic") {
+      renderDynamicState();
     }
 
     if (hasRoadGeometry) {
@@ -451,14 +495,14 @@
 
   document.getElementById("chk-mst").addEventListener("change", (ev) => {
     state.showMst = ev.target.checked;
-    if (state.activeTab === "replayer") return;
+    if (state.activeTab === "replayer" || state.activeTab === "dynamic") return;
     if (state.showMst) map.addLayer(mstLayerGroup);
     else map.removeLayer(mstLayerGroup);
   });
 
   document.getElementById("chk-candidates").addEventListener("change", (ev) => {
     state.showCandidates = ev.target.checked;
-    if (state.activeTab === "replayer") return;
+    if (state.activeTab === "replayer" || state.activeTab === "dynamic") return;
     if (state.showCandidates) map.addLayer(candidateLayerGroup);
     else map.removeLayer(candidateLayerGroup);
   });
@@ -1001,6 +1045,682 @@
   buildSummaryPanel();
 
   // =========================================================================
+  // TUGAS D5 — MODE DINAMIS (SUBTREE REPAIR, DYNAMIC HDT, STATIC KRUSKAL)
+  // =========================================================================
+  const dynAvailable = Boolean(dynamic && dynamic.available && dynamic.traces);
+  const dynEvents = Array.isArray(dynamic.events) ? dynamic.events : [];
+  const dynAlgoKeys = ["static_kruskal", "subtree_repair", "dynamic_hdt"];
+
+  const dynState = {
+    algo: "subtree_repair",
+    eventIndex: 0, // 0 = kondisi awal; 1..dynEvents.length = event ke-N
+    phase: "result", // "event" | "process" | "result"
+    isPlaying: false,
+    timers: [],
+  };
+
+  const dynUnavailableEl = document.getElementById("dyn-unavailable");
+  const dynContentEl = document.getElementById("dyn-content");
+  const dynTimelineSecEl = document.getElementById("dyn-timeline-section");
+  const dynStatsSecEl = document.getElementById("dyn-stats-section");
+  const dynScenarioBadgeEl = document.getElementById("dyn-scenario-badge");
+  const dynAlgoSelectEl = document.getElementById("dyn-algo-select");
+  const btnDynReset = document.getElementById("btn-dyn-reset");
+  const btnDynPrev = document.getElementById("btn-dyn-prev");
+  const btnDynPlay = document.getElementById("btn-dyn-play");
+  const btnDynNext = document.getElementById("btn-dyn-next");
+  const dynPhaseButtons = document.querySelectorAll("#dyn-phase-strip .phase-btn");
+  const dynStatusBannerEl = document.getElementById("dyn-status-banner");
+  const dynOracleBadgeEl = document.getElementById("dyn-oracle-badge");
+  const dynCostBeforeEl = document.getElementById("dyn-cost-before");
+  const dynCostAfterEl = document.getElementById("dyn-cost-after");
+  const dynCostDeltaEl = document.getElementById("dyn-cost-delta");
+  const dynEdgeDiffEl = document.getElementById("dyn-edge-diff");
+  const dynStepLabelEl = document.getElementById("dyn-step-label");
+  const dynTimelineListEl = document.getElementById("dyn-timeline-list");
+  const dynStatsScopeEl = document.getElementById("dyn-stats-scope");
+  const dynStatsBodyEl = document.getElementById("dyn-stats-body");
+  const dynStatsNoteEl = document.getElementById("dyn-stats-note");
+
+  function clearDynTimers() {
+    dynState.timers.forEach((id) => clearTimeout(id));
+    dynState.timers = [];
+  }
+
+  function pauseDynamic() {
+    dynState.isPlaying = false;
+    clearDynTimers();
+    if (btnDynPlay) {
+      btnDynPlay.innerHTML = "&#x25B6; Play";
+      btnDynPlay.classList.remove("playing");
+    }
+  }
+
+  function edgeLabelFromKey(key) {
+    const info = edgeByKey.get(key);
+    if (info) return `${info.from_label} ↔ ${info.to_label}`;
+    const parts = String(key).split("-").map(Number);
+    if (parts.length === 2) {
+      const a = nodeById.get(parts[0])?.label || parts[0];
+      const b = nodeById.get(parts[1])?.label || parts[1];
+      return `${a} ↔ ${b}`;
+    }
+    return String(key);
+  }
+
+  function getDynTraceForAlgo(algoKey) {
+    return (dynamic.traces && dynamic.traces[algoKey]) || null;
+  }
+
+  function getDynEventResult(algoKey, eventIndex) {
+    const tr = getDynTraceForAlgo(algoKey);
+    if (!tr || !Array.isArray(tr.event_results) || eventIndex <= 0) return null;
+    return tr.event_results[eventIndex - 1] || null;
+  }
+
+  function outcomeMeta(evRes) {
+    if (!evRes) return { label: "Awal", cls: "outcome-none" };
+    if (evRes.outcome_type === "REPLACEMENT_FOUND" || (evRes.removed_keys.length > 0 && evRes.components)) {
+      return { label: "Potong & Ganti", cls: "outcome-replace" };
+    }
+    if (evRes.outcome_type === "EDGE_SWAPPED" || evRes.added_keys.length > 0) {
+      return { label: "Tukar Siklus", cls: "outcome-swap" };
+    }
+    return { label: "Tetap", cls: "outcome-none" };
+  }
+
+  function buildDynamicTimeline() {
+    if (!dynTimelineListEl) return;
+    dynTimelineListEl.innerHTML = "";
+
+    const refTrace = getDynTraceForAlgo(dynState.algo) || getDynTraceForAlgo("subtree_repair");
+
+    // Item 0: Kondisi Awal
+    const item0 = document.createElement("button");
+    item0.type = "button";
+    item0.className = "timeline-item";
+    item0.dataset.eventIndex = "0";
+    item0.innerHTML = `
+      <span class="timeline-step-dot">0</span>
+      <div class="timeline-body">
+        <div class="timeline-top">
+          <span class="timeline-title">Kondisi Awal (MST Statis)</span>
+          <span class="outcome-chip outcome-none">9.122,5</span>
+        </div>
+        <span class="timeline-sub">20 edge MST awal sebelum perubahan bobot ruas.</span>
+      </div>
+    `;
+    item0.addEventListener("click", () => {
+      pauseDynamic();
+      dynState.eventIndex = 0;
+      dynState.phase = "result";
+      renderDynamicState();
+    });
+    dynTimelineListEl.appendChild(item0);
+
+    // Item 1..N: Event dinamis
+    dynEvents.forEach((ev, i) => {
+      const idx = i + 1;
+      const evRes = refTrace && refTrace.event_results ? refTrace.event_results[i] : null;
+      const badge = outcomeMeta(evRes);
+      const oldW = evRes && evRes.old_weight !== null ? fmtNumber(evRes.old_weight, 1) : "?";
+      const newW = fmtNumber(ev.new_weight, 1);
+
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "timeline-item";
+      btn.dataset.eventIndex = String(idx);
+      btn.innerHTML = `
+        <span class="timeline-step-dot">${idx}</span>
+        <div class="timeline-body">
+          <div class="timeline-top">
+            <span class="timeline-title">${escapeHtml(edgeLabelFromKey(ev.key))}</span>
+            <span class="outcome-chip ${badge.cls}">${badge.label}</span>
+          </div>
+          <span class="timeline-sub">Bobot ${oldW} &rarr; <strong>${newW}</strong></span>
+        </div>
+      `;
+      btn.addEventListener("click", () => {
+        pauseDynamic();
+        selectDynamicEventWithTransition(idx);
+      });
+      dynTimelineListEl.appendChild(btn);
+    });
+  }
+
+  function renderDynamicStatsTable() {
+    if (!dynStatsBodyEl || !dynAvailable) return;
+    const isInitial = dynState.eventIndex === 0;
+    dynStatsScopeEl.textContent = isInitial
+      ? `Total ${dynEvents.length} Event`
+      : `Event #${dynState.eventIndex}`;
+
+    const statsByAlgo = {};
+    dynAlgoKeys.forEach((algo) => {
+      const tr = getDynTraceForAlgo(algo);
+      if (!tr) return;
+      if (isInitial) {
+        statsByAlgo[algo] = tr.cumulative_event_stats || tr.initial_stats;
+      } else {
+        const res = getDynEventResult(algo, dynState.eventIndex);
+        statsByAlgo[algo] = res ? res.stats : null;
+      }
+    });
+
+    const rows = [
+      { key: "operations", label: "Operasi", decimals: 0 },
+      { key: "edges_examined", label: "Edge Dicek", decimals: 0 },
+      { key: "replacement_candidates", label: "Kandidat", decimals: 0 },
+      { key: "time_ms", label: "Waktu (ms)", decimals: 3 },
+    ];
+
+    // Tandai kolom algoritma yang sedang dipilih
+    const ths = document.querySelectorAll(".stats-compare-table thead th");
+    if (ths.length === 4) {
+      ths[1].classList.toggle("col-selected", dynState.algo === "static_kruskal");
+      ths[2].classList.toggle("col-selected", dynState.algo === "subtree_repair");
+      ths[3].classList.toggle("col-selected", dynState.algo === "dynamic_hdt");
+    }
+
+    dynStatsBodyEl.innerHTML = rows
+      .map((row) => {
+        const vals = dynAlgoKeys.map((a) =>
+          statsByAlgo[a] && statsByAlgo[a][row.key] !== undefined
+            ? Number(statsByAlgo[a][row.key])
+            : null
+        );
+        const numericVals = vals.filter((v) => v !== null);
+        const minVal = numericVals.length ? Math.min(...numericVals) : null;
+
+        const cells = dynAlgoKeys
+          .map((algo, i) => {
+            const v = vals[i];
+            const isSelected = dynState.algo === algo;
+            const isBest =
+              v !== null &&
+              minVal !== null &&
+              v === minVal &&
+              row.key !== "replacement_candidates" &&
+              numericVals.some((other) => other > minVal);
+            const classes = ["num"];
+            if (isSelected) classes.push("col-selected");
+            if (isBest) classes.push("best-cell");
+            return `<td class="${classes.join(" ")}">${v !== null ? fmtNumber(v, row.decimals) : "-"}</td>`;
+          })
+          .join("");
+
+        return `<tr><td>${row.label}</td>${cells}</tr>`;
+      })
+      .join("");
+
+    // Catatan ringkas efisiensi operasi
+    const kOps = statsByAlgo.static_kruskal?.operations || 0;
+    const sOps = statsByAlgo.subtree_repair?.operations || 0;
+    if (kOps > 0 && sOps < kOps) {
+      const pct = ((1 - sOps / kOps) * 100).toFixed(1);
+      dynStatsNoteEl.innerHTML =
+        `<strong>Efisiensi:</strong> Subtree Repair &amp; Dynamic HDT menghemat <strong>${pct}% operasi</strong> dibanding hitung ulang penuh Static Kruskal (${fmtNumber(sOps, 0)} vs ${fmtNumber(kOps, 0)}).`;
+    } else {
+      dynStatsNoteEl.textContent =
+        "Membandingkan jumlah langkah dasar (operations), edge yang diperiksa, kandidat pengganti, dan waktu eksekusi.";
+    }
+  }
+
+  function renderDynamicMapLayer(evRes) {
+    dynamicLayerGroup.clearLayers();
+    if (!dynAvailable) return;
+
+    const tr = getDynTraceForAlgo(dynState.algo);
+    if (!tr) return;
+
+    // 1. Dasar samar 68 edge kandidat
+    scenario.edges.forEach((edge) => {
+      const route = (routes.edges && routes.edges[edge.key]) || null;
+      const latlngs = getCoordsForMode(route, state.geometryMode);
+      if (latlngs.length < 2) return;
+      L.polyline(latlngs, {
+        color: "#94a3b8",
+        weight: 1.2,
+        opacity: 0.25,
+        dashArray: "4, 6",
+        pane: "candidatesPane",
+        interactive: false,
+      }).addTo(dynamicLayerGroup);
+    });
+
+    function drawEdge(key, style, interactive = true) {
+      const entry = edgeLayers.get(key);
+      if (!entry) return;
+      const latlngs = getCoordsForMode(entry.route, state.geometryMode);
+      if (latlngs.length < 2) return;
+      const line = L.polyline(latlngs, { ...style, interactive });
+      if (interactive) {
+        line.bindPopup(() => buildEdgePopupHtml(entry.edge, entry.route), { maxWidth: 320 });
+      }
+      line.addTo(dynamicLayerGroup);
+    }
+
+    // Kondisi Awal (Event 0)
+    if (!evRes) {
+      (tr.initial_edges || []).forEach((item) => {
+        drawEdge(item.key, {
+          color: "#15803d",
+          weight: 4.5,
+          opacity: 0.92,
+          pane: "mstPane",
+        });
+      });
+      return;
+    }
+
+    const phase = dynState.phase;
+    const beforeSet = new Set((evRes.before_edges || []).map((e) => e.key));
+    const afterSet = new Set((evRes.after_edges || []).map((e) => e.key));
+    const removedSet = new Set(evRes.removed_keys || []);
+    const addedSet = new Set(evRes.added_keys || []);
+
+    // FASE 1: EVENT_RECEIVED (edge berubah bobot menyala oranye di atas MST lama)
+    if (phase === "event") {
+      beforeSet.forEach((key) => {
+        if (key === evRes.key) return;
+        drawEdge(key, { color: "#15803d", weight: 4.2, opacity: 0.85, pane: "mstPane" });
+      });
+      drawEdge(
+        evRes.key,
+        { color: "#fdba74", weight: 11, opacity: 0.85, pane: "replayerHaloPane" },
+        false
+      );
+      drawEdge(evRes.key, { color: "#f97316", weight: 5.5, opacity: 1.0, pane: "replayerActivePane" });
+      return;
+    }
+
+    // FASE 2: POTONG / CEK (2 subpohon berwarna berbeda + edge lepas merah + pengganti biru)
+    if (phase === "process") {
+      const hasCutComponents =
+        Array.isArray(evRes.components) && evRes.components.length >= 2;
+
+      if (hasCutComponents) {
+        const compA = new Set(evRes.components[0]);
+        const compB = new Set(evRes.components[1]);
+
+        // Gambar halo warna komponen pada 21 titik agar pemisahan 2 subpohon terlihat jelas
+        compA.forEach((nid) => {
+          const nd = nodeById.get(nid);
+          if (!nd) return;
+          L.circleMarker([nd.lat, nd.lon], {
+            radius: 13.5,
+            color: "#2563eb",
+            weight: 3,
+            fillColor: "#60a5fa",
+            fillOpacity: 0.25,
+            pane: "replayerHaloPane",
+            interactive: false,
+          }).addTo(dynamicLayerGroup);
+        });
+        compB.forEach((nid) => {
+          const nd = nodeById.get(nid);
+          if (!nd) return;
+          L.circleMarker([nd.lat, nd.lon], {
+            radius: 13.5,
+            color: "#9333ea",
+            weight: 3,
+            fillColor: "#c084fc",
+            fillOpacity: 0.25,
+            pane: "replayerHaloPane",
+            interactive: false,
+          }).addTo(dynamicLayerGroup);
+        });
+
+        // Gambar edge pohon tersisa sesuai warna subpohonnya (Biru vs Ungu)
+        (evRes.before_edges || []).forEach((item) => {
+          if (removedSet.has(item.key)) return;
+          const [u, v] = item.edge;
+          const inA = compA.has(u) && compA.has(v);
+          drawEdge(item.key, {
+            color: inA ? "#2563eb" : "#9333ea",
+            weight: 4.5,
+            opacity: 0.92,
+            pane: "mstPane",
+          });
+        });
+      } else {
+        // Tanpa potongan 2 subpohon (mis. EDGE_SWAPPED / NO_CHANGE / StaticKruskal)
+        beforeSet.forEach((key) => {
+          if (removedSet.has(key)) return;
+          drawEdge(key, { color: "#15803d", weight: 4.2, opacity: 0.85, pane: "mstPane" });
+        });
+      }
+
+      // Edge dilepas (merah putus-putus)
+      removedSet.forEach((key) => {
+        drawEdge(key, {
+          color: "#dc2626",
+          weight: 4.5,
+          opacity: 0.95,
+          dashArray: "8, 7",
+          pane: "replayerActivePane",
+        });
+      });
+
+      // Edge pengganti / masuk (biru cerah)
+      addedSet.forEach((key) => {
+        drawEdge(
+          key,
+          { color: "#93c5fd", weight: 11, opacity: 0.85, pane: "replayerHaloPane" },
+          false
+        );
+        drawEdge(key, {
+          color: "#2563eb",
+          weight: 5.5,
+          opacity: 1.0,
+          pane: "replayerActivePane",
+        });
+      });
+
+      // Jika NO_CHANGE -> sorot abu-abu
+      if (addedSet.size === 0 && removedSet.size === 0) {
+        drawEdge(
+          evRes.key,
+          { color: "#cbd5e1", weight: 10, opacity: 0.85, pane: "replayerHaloPane" },
+          false
+        );
+        drawEdge(evRes.key, {
+          color: "#64748b",
+          weight: 5.0,
+          opacity: 1.0,
+          pane: "replayerActivePane",
+        });
+      }
+      return;
+    }
+
+    // FASE 3: HASIL MST BARU (hijau aktif + pengganti hijau menyala + dilepas merah putus halus)
+    afterSet.forEach((key) => {
+      if (addedSet.has(key)) return;
+      drawEdge(key, { color: "#15803d", weight: 4.3, opacity: 0.9, pane: "mstPane" });
+    });
+
+    removedSet.forEach((key) => {
+      drawEdge(key, {
+        color: "#dc2626",
+        weight: 3.2,
+        opacity: 0.6,
+        dashArray: "7, 7",
+        pane: "candidatesPane",
+      });
+    });
+
+    addedSet.forEach((key) => {
+      drawEdge(
+        key,
+        { color: "#86efac", weight: 11.5, opacity: 0.9, pane: "replayerHaloPane" },
+        false
+      );
+      drawEdge(key, {
+        color: "#16a34a",
+        weight: 5.5,
+        opacity: 1.0,
+        pane: "replayerActivePane",
+      });
+    });
+
+    if (addedSet.size === 0 && removedSet.size === 0) {
+      drawEdge(
+        evRes.key,
+        { color: "#cbd5e1", weight: 9.5, opacity: 0.8, pane: "replayerHaloPane" },
+        false
+      );
+      drawEdge(evRes.key, {
+        color: afterSet.has(evRes.key) ? "#15803d" : "#64748b",
+        weight: 4.8,
+        opacity: 1.0,
+        pane: "replayerActivePane",
+      });
+    }
+  }
+
+  function renderDynamicState() {
+    if (!dynAvailable) return;
+    const evRes = getDynEventResult(dynState.algo, dynState.eventIndex);
+    const tr = getDynTraceForAlgo(dynState.algo);
+
+    dynStepLabelEl.textContent = `Event ${dynState.eventIndex} / ${dynEvents.length}`;
+    btnDynPrev.disabled = dynState.eventIndex <= 0;
+    btnDynReset.disabled = dynState.eventIndex <= 0;
+    btnDynNext.disabled = dynState.eventIndex >= dynEvents.length;
+
+    // Status tombol fase (aktif hanya pada Event 1..7)
+    dynPhaseButtons.forEach((btn) => {
+      btn.disabled = dynState.eventIndex === 0;
+      btn.classList.toggle("active", dynState.eventIndex > 0 && btn.dataset.phase === dynState.phase);
+    });
+
+    // Sorot item timeline aktif
+    dynTimelineListEl.querySelectorAll(".timeline-item").forEach((el) => {
+      const active = Number(el.dataset.eventIndex) === dynState.eventIndex;
+      el.classList.toggle("active", active);
+      if (active) {
+        el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+      }
+    });
+
+    // Banner status + kartu Sebelum -> Sesudah
+    dynStatusBannerEl.className = "rep-status-banner";
+    if (!evRes) {
+      const initCost = tr ? tr.initial_cost : summary.mst_total;
+      dynStatusBannerEl.classList.add("rep-status-idle");
+      dynStatusBannerEl.innerHTML =
+        `<strong>Kondisi Awal (Event 0):</strong> MST statis Trans Papua (20 jalur, total biaya <strong>${fmtNumber(initCost, 1)}</strong>). Pilih event di garis waktu atau tekan <strong>Play</strong>.`;
+
+      dynOracleBadgeEl.classList.add("hidden");
+      dynCostBeforeEl.textContent = fmtNumber(initCost, 1);
+      dynCostAfterEl.textContent = fmtNumber(initCost, 1);
+      dynCostDeltaEl.textContent = "0,0";
+      dynCostDeltaEl.className = "ba-delta";
+      dynEdgeDiffEl.textContent = "Belum ada event dijalankan.";
+    } else {
+      const edgeName = edgeLabelFromKey(evRes.key);
+      const oldW = evRes.old_weight !== null ? fmtNumber(evRes.old_weight, 1) : "-";
+      const newW = fmtNumber(evRes.new_weight, 1);
+
+      if (dynState.phase === "event") {
+        dynStatusBannerEl.classList.add("rep-status-orange");
+        dynStatusBannerEl.innerHTML =
+          `<strong>EVENT #${evRes.step} MASUK (Oranye):</strong> ${escapeHtml(edgeName)} (${oldW} &rarr; <strong>${newW}</strong>).<br/>${escapeHtml(evRes.description || "")}`;
+      } else if (dynState.phase === "process") {
+        if (Array.isArray(evRes.components) && evRes.components.length >= 2) {
+          const cA = evRes.components[0].length;
+          const cB = evRes.components[1].length;
+          const cand = evRes.stats?.replacement_candidates ?? 0;
+          dynStatusBannerEl.classList.add("rep-status-blue");
+          dynStatusBannerEl.innerHTML =
+            `<strong>POHON TERPOTONG (2 Subpohon):</strong> Sisi A <strong>${cA} titik (Biru)</strong> &amp; Sisi B <strong>${cB} titik (Ungu)</strong>. Diuji <strong>${cand}</strong> kandidat lintas potongan &rarr; pengganti ditemukan (Biru).`;
+        } else if (evRes.outcome_type === "EDGE_SWAPPED") {
+          dynStatusBannerEl.classList.add("rep-status-blue");
+          dynStatusBannerEl.innerHTML =
+            `<strong>TUKAR SIKLUS (EDGE_SWAPPED):</strong> Menambahkan ${escapeHtml(edgeName)} membentuk siklus; ditukar dengan edge terberat pada siklus (Merah Putus).`;
+        } else if (dynState.algo === "static_kruskal") {
+          dynStatusBannerEl.classList.add("rep-status-blue");
+          dynStatusBannerEl.innerHTML =
+            `<strong>HITUNG ULANG PENUH (Static Kruskal):</strong> Mengurutkan ulang seluruh 68 edge dan menjalankan Kruskal dari nol (${fmtNumber(evRes.stats?.operations, 0)} operasi).`;
+        } else {
+          dynStatusBannerEl.classList.add("rep-status-gray");
+          dynStatusBannerEl.innerHTML =
+            `<strong>TIDAK BERUBAH (NO_CHANGE):</strong> ${escapeHtml(evRes.reason || "Struktur MST tetap optimal.")}`;
+        }
+      } else {
+        if (evRes.edges_changed > 0) {
+          dynStatusBannerEl.classList.add("rep-status-accepted");
+          dynStatusBannerEl.innerHTML =
+            `<strong>MST DIPERBARUI (Hijau):</strong> ${evRes.edges_changed} edge diganti. Total biaya baru <strong>${fmtNumber(evRes.after_cost, 1)}</strong> (${evRes.cost_delta >= 0 ? "+" : ""}${fmtNumber(evRes.cost_delta, 1)}).`;
+        } else {
+          dynStatusBannerEl.classList.add("rep-status-gray");
+          dynStatusBannerEl.innerHTML =
+            `<strong>STRUKTUR TETAP (NO_CHANGE):</strong> ${escapeHtml(evRes.reason || "Tidak ada edge MST yang berganti.")} Total biaya: <strong>${fmtNumber(evRes.after_cost, 1)}</strong>.`;
+        }
+      }
+
+      // Badge verifikasi oracle
+      if (evRes.matches_expected === true) {
+        dynOracleBadgeEl.textContent = "✓ Cocok Oracle";
+        dynOracleBadgeEl.className = "oracle-badge";
+      } else if (evRes.matches_expected === false) {
+        dynOracleBadgeEl.textContent = "✕ Beda Oracle";
+        dynOracleBadgeEl.className = "oracle-badge oracle-badge-warn";
+      } else {
+        dynOracleBadgeEl.classList.add("hidden");
+      }
+
+      // Kartu Sebelum -> Sesudah
+      dynCostBeforeEl.textContent = fmtNumber(evRes.before_cost, 1);
+      dynCostAfterEl.textContent = fmtNumber(evRes.after_cost, 1);
+      const delta = Number(evRes.cost_delta || 0);
+      dynCostDeltaEl.textContent = `${delta > 0 ? "+" : ""}${fmtNumber(delta, 1)}`;
+      dynCostDeltaEl.className =
+        delta > 0 ? "ba-delta ba-delta-up" : delta < 0 ? "ba-delta ba-delta-down" : "ba-delta";
+
+      if (evRes.removed_keys.length > 0 || evRes.added_keys.length > 0) {
+        const outHtml = evRes.removed_keys
+          .map((k) => `<div><span class="diff-pill diff-pill-out">Dilepas</span>${escapeHtml(edgeLabelFromKey(k))}</div>`)
+          .join("");
+        const inHtml = evRes.added_keys
+          .map((k) => `<div><span class="diff-pill diff-pill-in">Masuk</span>${escapeHtml(edgeLabelFromKey(k))}</div>`)
+          .join("");
+        dynEdgeDiffEl.innerHTML = outHtml + inHtml;
+      } else {
+        dynEdgeDiffEl.innerHTML =
+          `<div><span class="diff-pill diff-pill-same">Tetap</span>Struktur 20 edge MST tidak berubah.</div>`;
+      }
+    }
+
+    renderDynamicStatsTable();
+    if (state.activeTab === "dynamic") {
+      renderDynamicMapLayer(evRes);
+    }
+  }
+
+  function selectDynamicEventWithTransition(eventIdx) {
+    clearDynTimers();
+    dynState.eventIndex = Math.max(0, Math.min(eventIdx, dynEvents.length));
+    if (dynState.eventIndex === 0) {
+      dynState.phase = "result";
+      renderDynamicState();
+      return;
+    }
+
+    dynState.phase = "event";
+    renderDynamicState();
+
+    dynState.timers.push(
+      setTimeout(() => {
+        dynState.phase = "process";
+        renderDynamicState();
+      }, 550)
+    );
+    dynState.timers.push(
+      setTimeout(() => {
+        dynState.phase = "result";
+        renderDynamicState();
+      }, 1350)
+    );
+  }
+
+  function scheduleNextDynamicPlay() {
+    if (!dynState.isPlaying) return;
+    if (dynState.eventIndex >= dynEvents.length) {
+      pauseDynamic();
+      return;
+    }
+    const nextIdx = dynState.eventIndex + 1;
+    dynState.eventIndex = nextIdx;
+    dynState.phase = "event";
+    renderDynamicState();
+
+    dynState.timers.push(
+      setTimeout(() => {
+        if (!dynState.isPlaying) return;
+        dynState.phase = "process";
+        renderDynamicState();
+      }, 750)
+    );
+    dynState.timers.push(
+      setTimeout(() => {
+        if (!dynState.isPlaying) return;
+        dynState.phase = "result";
+        renderDynamicState();
+      }, 1650)
+    );
+    dynState.timers.push(
+      setTimeout(() => {
+        scheduleNextDynamicPlay();
+      }, 2700)
+    );
+  }
+
+  if (dynAvailable) {
+    dynUnavailableEl.classList.add("hidden");
+    dynContentEl.classList.remove("hidden");
+    dynTimelineSecEl.classList.remove("hidden");
+    dynStatsSecEl.classList.remove("hidden");
+    dynScenarioBadgeEl.textContent = `${dynEvents.length} Event`;
+
+    buildDynamicTimeline();
+    renderDynamicState();
+
+    dynAlgoSelectEl.addEventListener("change", (ev) => {
+      pauseDynamic();
+      dynState.algo = ev.target.value;
+      buildDynamicTimeline();
+      renderDynamicState();
+    });
+
+    dynPhaseButtons.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (dynState.eventIndex === 0) return;
+        pauseDynamic();
+        dynState.phase = btn.dataset.phase;
+        renderDynamicState();
+      });
+    });
+
+    btnDynReset.addEventListener("click", () => {
+      pauseDynamic();
+      dynState.eventIndex = 0;
+      dynState.phase = "result";
+      renderDynamicState();
+    });
+
+    btnDynPrev.addEventListener("click", () => {
+      pauseDynamic();
+      selectDynamicEventWithTransition(dynState.eventIndex - 1);
+    });
+
+    btnDynNext.addEventListener("click", () => {
+      pauseDynamic();
+      selectDynamicEventWithTransition(dynState.eventIndex + 1);
+    });
+
+    btnDynPlay.addEventListener("click", () => {
+      if (dynState.isPlaying) {
+        pauseDynamic();
+      } else {
+        if (dynState.eventIndex >= dynEvents.length) {
+          dynState.eventIndex = 0;
+        }
+        dynState.isPlaying = true;
+        btnDynPlay.innerHTML = "&#x23F8; Pause";
+        btnDynPlay.classList.add("playing");
+        scheduleNextDynamicPlay();
+      }
+    });
+  } else if (dynUnavailableEl) {
+    dynUnavailableEl.classList.remove("hidden");
+    dynContentEl.classList.add("hidden");
+    dynTimelineSecEl.classList.add("hidden");
+    dynStatsSecEl.classList.add("hidden");
+  }
+
+  // =========================================================================
   // NAVIGASI TAB TOPBAR (Peta Jaringan | Proses MST | Simulasi Dinamis | Analisis)
   // =========================================================================
   const tabButtons = document.querySelectorAll(".nav-pill");
@@ -1012,6 +1732,7 @@
   };
   const legendStaticEl = document.getElementById("legend-lines-static");
   const legendReplayerEl = document.getElementById("legend-lines-replayer");
+  const legendDynamicEl = document.getElementById("legend-lines-dynamic");
 
   function switchTab(tabName) {
     if (!tabPanels[tabName]) return;
@@ -1027,20 +1748,37 @@
       panel.classList.toggle("active", key === tabName);
     });
 
+    // Bersihkan mode animasi lain sebelum masuk tab tujuan
+    if (tabName !== "replayer") {
+      pauseReplayer();
+      map.removeLayer(replayerLayerGroup);
+    }
+    if (tabName !== "dynamic") {
+      pauseDynamic();
+      map.removeLayer(dynamicLayerGroup);
+    }
+
+    legendStaticEl.classList.add("hidden");
+    legendReplayerEl.classList.add("hidden");
+    if (legendDynamicEl) legendDynamicEl.classList.add("hidden");
+
     if (tabName === "replayer") {
       map.closePopup();
       map.removeLayer(mstLayerGroup);
       map.removeLayer(candidateLayerGroup);
       map.addLayer(replayerLayerGroup);
-      legendStaticEl.classList.add("hidden");
       legendReplayerEl.classList.remove("hidden");
       renderReplayerStep(replayer.currentIndex, false);
+    } else if (tabName === "dynamic" && dynAvailable) {
+      map.closePopup();
+      map.removeLayer(mstLayerGroup);
+      map.removeLayer(candidateLayerGroup);
+      map.addLayer(dynamicLayerGroup);
+      if (legendDynamicEl) legendDynamicEl.classList.remove("hidden");
+      renderDynamicState();
     } else {
-      pauseReplayer();
-      map.removeLayer(replayerLayerGroup);
       if (state.showCandidates) map.addLayer(candidateLayerGroup);
       if (state.showMst) map.addLayer(mstLayerGroup);
-      legendReplayerEl.classList.add("hidden");
       legendStaticEl.classList.remove("hidden");
     }
   }

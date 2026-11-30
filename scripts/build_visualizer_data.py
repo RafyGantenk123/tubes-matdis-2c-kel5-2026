@@ -53,7 +53,8 @@ DEFAULT_ROUTE_GEOMETRY = BASE_DIR / "data" / "route_geometry.json"
 DEFAULT_DYNAMIC_SCENARIO = (
     BASE_DIR / "cases" / "scenarios" / "advanced" / "case_mst_papua_dynamic.yaml"
 )
-DEFAULT_DYNAMIC_EXPECTED = BASE_DIR / "data" / "laporan" / "dynamic_expected.json"
+DEFAULT_DYNAMIC_EXPECTED = BASE_DIR / "data" / "dynamic_expected.json"
+FALLBACK_DYNAMIC_EXPECTED = BASE_DIR / "data" / "laporan" / "dynamic_expected.json"
 DEFAULT_GMAPS_VALIDATION = BASE_DIR / "data" / "validasi_edge.json"
 DEFAULT_OUTPUT_JS = BASE_DIR / "visualizer" / "data" / "data.js"
 
@@ -226,10 +227,10 @@ def build_routes_payload(
 
             if entry and not entry.get("fallback", False) and entry.get("polyline"):
                 decoded = decode_polyline(entry["polyline"], precision=precision)
-                coords = decoded if len(decoded) >= 2 else straight_coords
                 is_fallback = len(decoded) < 2
+                encoded_poly = entry["polyline"] if not is_fallback else None
             else:
-                coords = straight_coords
+                encoded_poly = None
                 is_fallback = True
 
             if not is_fallback:
@@ -240,7 +241,7 @@ def build_routes_payload(
                 "to": e["to_label"],
                 "distance_km": entry.get("distance_km", e["distance_km"]) if entry else e["distance_km"],
                 "duration_min": entry.get("duration_min", e["duration_min"]) if entry else e["duration_min"],
-                "coords": coords,
+                "polyline": encoded_poly,
                 "straight_coords": straight_coords,
                 "fallback": is_fallback,
             }
@@ -349,25 +350,62 @@ def build_traces_payload(loader: ScenarioLoader) -> Tuple[Dict[str, Any], List[T
     return traces, reference_mst_edges, reference_total_cost
 
 
+def _clean_stats(raw_stats: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    s = raw_stats or {}
+    return {
+        "operations": int(s.get("operations", 0)),
+        "edges_examined": int(s.get("edges_examined", 0)),
+        "replacement_candidates": int(s.get("replacement_candidates", 0)),
+        "time_ms": round(float(s.get("time_ms", 0.0)), 4),
+    }
+
+
+def _edge_key_set(edges: List[Tuple[int, int, float]]) -> set:
+    return {edge_key(int(u), int(v)) for u, v, *_ in edges}
+
+
 def build_dynamic_payload(
     dynamic_yaml_path: Path,
     expected_json_path: Path,
 ) -> Dict[str, Any]:
-    """Menyusun blok ``dynamic`` (skenario event A8 + expected + trace dinamis)."""
+    """Menyusun blok ``dynamic`` (skenario event A8 + expected + trace dinamis 3 algoritma)."""
+    resolved_expected = (
+        expected_json_path
+        if expected_json_path.exists()
+        else FALLBACK_DYNAMIC_EXPECTED
+    )
+    expected = load_optional_json(resolved_expected)
+
     if not dynamic_yaml_path.exists():
         return {
             "available": False,
             "note": "Menunggu skenario dinamis case_mst_papua_dynamic.yaml (A8).",
             "events": [],
-            "expected": load_optional_json(expected_json_path),
+            "expected": expected,
             "traces": {},
         }
 
     dyn_loader = ScenarioLoader(dynamic_yaml_path)
     plan = dyn_loader.get_execution_plan()
-    events = plan.get("events", []) or []
-    expected = load_optional_json(expected_json_path)
+    raw_events = plan.get("events", []) or []
 
+    # Normalisasi daftar event + metadata deskripsi untuk timeline D5
+    normalized_events = []
+    for idx, ev in enumerate(raw_events, start=1):
+        u, v = int(ev["target_edge"][0]), int(ev["target_edge"][1])
+        normalized_events.append(
+            {
+                "step": int(ev.get("step", idx)),
+                "event_id": ev.get("event_id", f"event_{idx}"),
+                "type": ev.get("type", "DYNAMIC_EDGE_WEIGHT"),
+                "target_edge": [u, v],
+                "key": edge_key(u, v),
+                "new_weight": float(ev["new_weight"]),
+                "description": ev.get("description", ""),
+            }
+        )
+
+    expected_events = (expected or {}).get("events", []) if isinstance(expected, dict) else []
     available = set(AlgorithmRegistry.available())
     dyn_traces: Dict[str, Any] = {}
 
@@ -377,35 +415,112 @@ def build_dynamic_payload(
         model = dyn_loader.build_graph_model()
         solver = AlgorithmRegistry.create(algo_name, model)
         init_edges, init_cost = solver.run()
+        init_stats = _clean_stats(getattr(solver, "stats", {}))
+
+        prev_edges = list(init_edges)
+        prev_cost = round(float(init_cost), 2)
         event_results = []
-        for idx, ev in enumerate(events, start=1):
+        total_ops = 0
+        total_examined = 0
+        total_candidates = 0
+        total_time_ms = 0.0
+
+        for idx, ev in enumerate(normalized_events):
+            log_start = len(solver.delta_logs)
             ev_data = {
-                "event_id": ev.get("event_id", f"event_{idx}"),
+                "step": ev["step"],
+                "event_id": ev["event_id"],
+                "type": ev["type"],
                 "edge": tuple(ev["target_edge"]),
-                "new_weight": float(ev["new_weight"]),
+                "new_weight": ev["new_weight"],
             }
             new_edges, new_cost = solver.handle_dynamic_event(ev_data)
+            ev_logs = list(solver.delta_logs[log_start:])
+            ev_stats = _clean_stats(getattr(solver, "stats", {}))
+
+            total_ops += ev_stats["operations"]
+            total_examined += ev_stats["edges_examined"]
+            total_candidates += ev_stats["replacement_candidates"]
+            total_time_ms += ev_stats["time_ms"]
+
+            after_cost = round(float(new_cost), 2)
+            prev_keys = _edge_key_set(prev_edges)
+            after_keys = _edge_key_set(new_edges)
+            removed_keys = sorted(prev_keys - after_keys)
+            added_keys = sorted(after_keys - prev_keys)
+
+            # Ekstrak informasi kunci dari trace kontrak B2
+            old_weight = None
+            components = None
+            outcome_type = "NO_CHANGE"
+            reason = None
+            for entry in ev_logs:
+                et = entry.get("event_type")
+                mut = entry.get("mutations", {})
+                if et == "EVENT_RECEIVED":
+                    old_weight = mut.get("old_weight")
+                elif et == "TREE_EDGE_REMOVED":
+                    components = mut.get("components")
+                elif et in ("REPLACEMENT_FOUND", "EDGE_SWAPPED", "DISCONNECTED"):
+                    outcome_type = et
+                elif et == "NO_CHANGE" and outcome_type == "NO_CHANGE":
+                    reason = mut.get("reason")
+
+            # Cek kecocokan terhadap oracle data/dynamic_expected.json
+            matches_expected = None
+            if idx < len(expected_events):
+                exp_ev = expected_events[idx]
+                exp_cost = float(exp_ev["total_cost"])
+                exp_keys = {edge_key(int(e[0]), int(e[1])) for e in exp_ev["edges"]}
+                matches_expected = (abs(after_cost - exp_cost) <= 0.05) and (after_keys == exp_keys)
+
             event_results.append(
                 {
-                    "event_id": ev_data["event_id"],
-                    "edge": list(ev_data["edge"]),
-                    "new_weight": ev_data["new_weight"],
-                    "total_cost": round(float(new_cost), 2),
-                    "mst_edges": _serialize_mst_edges(new_edges),
-                    "stats": dict(getattr(solver, "stats", {})),
+                    "step": ev["step"],
+                    "event_id": ev["event_id"],
+                    "edge": ev["target_edge"],
+                    "key": ev["key"],
+                    "description": ev["description"],
+                    "old_weight": round(float(old_weight), 2) if old_weight is not None else None,
+                    "new_weight": ev["new_weight"],
+                    "before_cost": prev_cost,
+                    "after_cost": after_cost,
+                    "cost_delta": round(after_cost - prev_cost, 2),
+                    "before_edges": _serialize_mst_edges(prev_edges),
+                    "after_edges": _serialize_mst_edges(new_edges),
+                    "removed_keys": removed_keys,
+                    "added_keys": added_keys,
+                    "edges_changed": len(added_keys),
+                    "outcome_type": outcome_type,
+                    "reason": reason,
+                    "components": components,
+                    "matches_expected": matches_expected,
+                    "stats": ev_stats,
+                    "event_logs": ev_logs,
                 }
             )
+
+            prev_edges = list(new_edges)
+            prev_cost = after_cost
+
         dyn_traces[algo_name] = {
+            "solver_class": solver.__class__.__name__,
             "initial_cost": round(float(init_cost), 2),
             "initial_edges": _serialize_mst_edges(init_edges),
+            "initial_stats": init_stats,
             "event_results": event_results,
-            "steps": solver.delta_logs,
-            "stats": getattr(solver, "stats", {}),
+            "cumulative_event_stats": {
+                "operations": total_ops,
+                "edges_examined": total_examined,
+                "replacement_candidates": total_candidates,
+                "time_ms": round(total_time_ms, 4),
+            },
         }
 
     return {
-        "available": len(events) > 0,
-        "events": events,
+        "available": len(normalized_events) > 0 and len(dyn_traces) > 0,
+        "algorithms": list(dyn_traces.keys()),
+        "events": normalized_events,
         "expected": expected,
         "traces": dyn_traces,
     }
@@ -538,7 +653,9 @@ def build_visualizer_data(
 
     output_js_path = Path(output_js_path)
     output_js_path.parent.mkdir(parents=True, exist_ok=True)
-    serialized = json.dumps(payload, indent=2, ensure_ascii=False)
+    # Pakai format JSON ringkas (separators) agar data.js tetap ramping & cepat dimuat
+    # meskipun memuat 68 geometri jalan asli ORS.
+    serialized = json.dumps(payload, separators=(",", ":"), ensure_ascii=False)
     js_content = (
         "// File ini dihasilkan otomatis oleh scripts/build_visualizer_data.py\n"
         "// Dimuat via <script> agar visualizer/index.html bisa dibuka langsung (file://).\n"
