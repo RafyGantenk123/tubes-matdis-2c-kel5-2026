@@ -31,8 +31,8 @@ nodes:
 - id: 5
   label: Kasonaweja
   pos:
-  - 139.066283
-  - -2.060066
+  - 139.07166
+  - -2.04556
 - id: 6
   label: Dabra
   pos:
@@ -41,8 +41,8 @@ nodes:
 - id: 7
   label: BC Mamberamo
   pos:
-  - 140.780909
-  - -3.590421
+  - 140.78025
+  - -3.59407
 - id: 8
   label: Quarry Mamberamo
   pos:
@@ -56,8 +56,8 @@ nodes:
 - id: 10
   label: BC Elelim
   pos:
-  - 139.365939
-  - -3.784864
+  - 139.36981
+  - -3.7807
 - id: 11
   label: Wamena
   pos:
@@ -71,13 +71,13 @@ nodes:
 - id: 13
   label: Nimbokrang
   pos:
-  - 140.130517
-  - -2.581127
+  - 140.12383
+  - -2.5691
 - id: 14
   label: Unurum Guay
   pos:
-  - 139.8125
-  - -2.4412
+  - 139.81086363960895
+  - -2.444860256621153
 - id: 15
   label: Namblong
   pos:
@@ -250,7 +250,7 @@ edges:
 - from: 3
   to: 14
   weight: 342.6
-  distance_km: 64.52
+  distance_km: 64.53
   duration_min: 56.3
   terrain: 1.0
 - from: 3

@@ -1,6 +1,4 @@
-"""Bahan laporan peran A (tanpa panggilan API).
-
-Jalankan:  python -m scripts.export_report_data
+"""
 Hasil di data/laporan/:
     edge_68.csv        semua edge + penanda MST            (A5)
     titik.md           tabel titik                         (A5)
